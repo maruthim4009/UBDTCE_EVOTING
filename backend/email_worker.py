@@ -28,7 +28,7 @@ def main():
     parser.add_argument(
         "--interval-seconds",
         type=int,
-        default=30,
+        default=5,
         help="Polling interval in watch mode (5-300; default: 30).",
     )
     args = parser.parse_args()
