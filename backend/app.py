@@ -110,13 +110,15 @@ CANDIDATE_SYMBOL_BY_KEY = {symbol["key"]: symbol for symbol in CANDIDATE_SYMBOLS
 
 # College-level elections are independently managed. Candidate eligibility is
 # deliberately explicit: the database has authoritative CR/FR election
-# results, but no verified cultural or sporting achievement records.
+# results, but no verified cultural or sporting achievement records. CUSTOM
+# branch-election winners are never eligible through a representative-winner
+# policy and therefore cannot feed a college-level candidate shortlist.
 COLLEGE_ELECTION_POLICIES = {
     "PRESIDENT": {
         "label": "College President",
         "eligibility": "CR_WINNER",
-        "eligibility_label": "Verified winners of completed CR elections",
-        "winner_types": ("CR",),
+        "eligibility_label": "Verified winners of completed CR or FR elections",
+        "winner_types": ("CR", "FR"),
     },
     "JOINT_SECRETARY": {
         "label": "Joint Secretary",
@@ -144,6 +146,13 @@ COLLEGE_ELECTION_POLICIES = {
     },
 }
 COLLEGE_ELECTION_TYPES = tuple(COLLEGE_ELECTION_POLICIES)
+
+# HOD elections are branch-owned and use a selected academic cohort. CR and FR
+# elections are limited to one election of each type per branch and academic
+# year; CUSTOM elections are intentionally not part of that annual
+# representative-election limit.
+HOD_ELECTION_TYPES = ("CR", "FR", "CUSTOM")
+ANNUAL_REPRESENTATIVE_ELECTION_TYPES = ("CR", "FR")
 
 MIN_ADMISSION_YEAR = 2022
 MAX_ADMISSION_YEAR = 2048
@@ -3853,7 +3862,7 @@ def create_principal_election():
 
                 # Snapshot active students in the selected branches. The optional
                 # class filter makes college-election voter eligibility explicit;
-                # the CR-winner rule applies to candidates, not to voters.
+                # the CR/FR-winner rule applies to candidates, not to voters.
                 cur.execute("""
                     SELECT COUNT(*)
                     FROM students s
@@ -5129,7 +5138,7 @@ def reset_password():
             "message": "Password reset service is temporarily unavailable."
         }), 503
 # ==========================================
-# HOD: CREATE CR / FR ELECTION
+# HOD: CREATE BRANCH ELECTION
 # ==========================================
 
 @app.post("/api/hod/elections")
@@ -5176,21 +5185,34 @@ def create_hod_election():
             "message": "Election description cannot exceed 5000 characters.",
         }), 400
 
-    if election_type not in ("CR", "FR"):
+    if election_type not in HOD_ELECTION_TYPES:
         return jsonify({
             "status": "error",
-            "message": "Only CR and FR elections are allowed."
+            "message": "Choose CR, FR, or a custom branch election."
+        }), 400
+
+    try:
+        duration_minutes = int(duration_minutes)
+    except (TypeError, ValueError):
+        return jsonify({
+            "status": "error",
+            "message": "Enter a valid voting duration."
+        }), 400
+
+    if not 1 <= duration_minutes <= 10080:
+        return jsonify({
+            "status": "error",
+            "message": "Election duration must be between 1 and 10080 minutes."
         }), 400
 
     try:
         admission_year = int(admission_year)
         academic_year = int(academic_year)
         semester = int(semester)
-        duration_minutes = int(duration_minutes)
     except (TypeError, ValueError):
         return jsonify({
             "status": "error",
-            "message": "Select a valid admission year, academic year, semester and duration."
+            "message": "Select a valid admission year, academic year, and semester."
         }), 400
 
     if not valid_admission_year(admission_year):
@@ -5209,12 +5231,6 @@ def create_hod_election():
         return jsonify({
             "status": "error",
             "message": "Semester must be between 1 and 12."
-        }), 400
-
-    if not 1 <= duration_minutes <= 10080:
-        return jsonify({
-            "status": "error",
-            "message": "Election duration must be between 1 and 10080 minutes."
         }), 400
 
     try:
@@ -5242,7 +5258,36 @@ def create_hod_election():
 
                 branch_id, branch_name = branch
 
-                # Check the selected class has active students.
+                if election_type in ANNUAL_REPRESENTATIVE_ELECTION_TYPES:
+                    # A transaction-scoped advisory lock serializes this exact
+                    # branch/type/academic-year check, including when no row
+                    # exists yet. It prevents two concurrent HOD requests from
+                    # creating a second CR or FR election for the same year.
+                    cur.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext(%s));",
+                        (f"hod-annual-election:{branch_id}:{election_type}:{academic_year}",),
+                    )
+                    cur.execute("""
+                        SELECT id, title, status
+                        FROM elections
+                        WHERE branch_id = %s
+                          AND election_type = %s
+                          AND academic_year = %s
+                        LIMIT 1;
+                    """, (branch_id, election_type, academic_year))
+                    existing_annual_election = cur.fetchone()
+                    if existing_annual_election:
+                        return jsonify({
+                            "status": "error",
+                            "message": (
+                                f"A {election_type} election ({existing_annual_election[1]}) already exists "
+                                f"for the {academic_year} academic year in this branch."
+                            ),
+                        }), 409
+
+                # Every HOD election uses the selected cohort. Custom
+                # elections remain reusable branch elections; they simply do
+                # not receive CR/FR's once-per-academic-year restriction.
                 cur.execute("""
                     SELECT COUNT(*)
                     FROM students s
@@ -5260,37 +5305,8 @@ def create_hod_election():
                 if eligible_count == 0:
                     return jsonify({
                         "status": "error",
-                        "message": "No active students found in this class."
+                            "message": "No active students are available for this election."
                     }), 400
-
-                # Prevent duplicate unfinished elections
-                # for the same class and representative type.
-                cur.execute("""
-                    SELECT id
-                    FROM elections
-                    WHERE branch_id = %s
-                      AND admission_year = %s
-                      AND academic_year = %s
-                      AND semester = %s
-                      AND election_type = %s
-                      AND status IN ('DRAFT', 'SCHEDULED', 'OPEN')
-                    LIMIT 1;
-                """, (
-                    branch_id,
-                    admission_year,
-                    academic_year,
-                    semester,
-                    election_type
-                ))
-
-                if cur.fetchone():
-                    return jsonify({
-                        "status": "error",
-                        "message": (
-                            f"An unfinished {election_type} election "
-                            "already exists for this class."
-                        )
-                    }), 409
 
                 # Create election in DRAFT status.
                 cur.execute("""
@@ -5331,12 +5347,8 @@ def create_hod_election():
 
                 election_id = cur.fetchone()[0]
 
-                # Snapshot eligible active voters for this class.
                 cur.execute("""
-                    INSERT INTO voter_eligibility (
-                        election_id,
-                        student_id
-                    )
+                    INSERT INTO voter_eligibility (election_id, student_id)
                     SELECT %s, s.id
                     FROM students s
                     JOIN accounts a ON a.id = s.account_id
@@ -5351,7 +5363,7 @@ def create_hod_election():
                     branch_id,
                     admission_year,
                     academic_year,
-                    semester
+                    semester,
                 ))
 
                 eligible_voters = cur.rowcount
@@ -5398,7 +5410,7 @@ def create_hod_election():
             "message": "Could not create the election."
         }), 503    
 # ==========================================
-# HOD: LIST CR / FR ELECTIONS
+# HOD: LIST BRANCH ELECTIONS
 # ==========================================
 
 @app.patch("/api/hod/elections/<int:election_id>")
@@ -5515,16 +5527,16 @@ def get_hod_elections():
                     }), 403
 
                 branch_id, branch_name = branch
-                # Automatically close expired CR/FR elections.
+                # Automatically close every timed branch election.
                 cur.execute("""
     UPDATE elections
     SET status = 'CLOSED'
     WHERE branch_id = %s
-      AND election_type IN ('CR', 'FR')
+      AND election_type = ANY(%s::text[])
       AND status = 'OPEN'
       AND closes_at <= CURRENT_TIMESTAMP
     RETURNING id, title;
-""", (branch_id,))
+""", (branch_id, list(HOD_ELECTION_TYPES)))
 
                 expired_elections = cur.fetchall()
 
@@ -5541,7 +5553,7 @@ def get_hod_elections():
     )
                     write_election_result_commitment(cur, expired_id)
 
-                # Retrieve CR/FR elections for this branch.
+                # Retrieve all elections owned by this HOD's branch.
                 cur.execute("""
                     SELECT
                         e.id,
@@ -5577,9 +5589,9 @@ def get_hod_elections():
 
                     FROM elections e
                     WHERE e.branch_id = %s
-                      AND e.election_type IN ('CR', 'FR')
+                       AND e.election_type = ANY(%s::text[])
                     ORDER BY e.created_at DESC, e.id DESC;
-                """, (branch_id,))
+                """, (branch_id, list(HOD_ELECTION_TYPES)))
 
                 rows = cur.fetchall()
 
@@ -5703,25 +5715,42 @@ def add_hod_election_candidate(election_id):
                         "message": "Candidates cannot be added to this election now."
                     }), 409
 
-                # Find an active student from the exact class.
-                cur.execute("""
-                    SELECT s.id, s.full_name
-                    FROM students s
-                    JOIN accounts a ON a.id = s.account_id
-                    WHERE UPPER(s.usn) = %s
-                      AND s.branch_id = %s
-                      AND s.admission_year = %s
-                      AND s.academic_year = %s
-                      AND s.semester = %s
-                      AND a.role = 'STUDENT'
-                      AND a.is_active = TRUE;
-                """, (
-                    usn,
-                    branch_id,
-                    admission_year,
-                    academic_year,
-                    semester
-                ))
+                if election_type == "CUSTOM" and any(
+                    value is None
+                    for value in (admission_year, academic_year, semester)
+                ):
+                    # Preserve candidate eligibility for custom elections that
+                    # were created before cohort selection became mandatory.
+                    cur.execute("""
+                        SELECT s.id, s.full_name
+                        FROM students s
+                        JOIN accounts a ON a.id = s.account_id
+                        WHERE UPPER(s.usn) = %s
+                          AND s.branch_id = %s
+                          AND a.role = 'STUDENT'
+                          AND a.is_active = TRUE;
+                    """, (usn, branch_id))
+                else:
+                    # All new HOD-election candidates must belong to the
+                    # election's exact academic cohort.
+                    cur.execute("""
+                        SELECT s.id, s.full_name
+                        FROM students s
+                        JOIN accounts a ON a.id = s.account_id
+                        WHERE UPPER(s.usn) = %s
+                          AND s.branch_id = %s
+                          AND s.admission_year = %s
+                          AND s.academic_year = %s
+                          AND s.semester = %s
+                          AND a.role = 'STUDENT'
+                          AND a.is_active = TRUE;
+                    """, (
+                        usn,
+                        branch_id,
+                        admission_year,
+                        academic_year,
+                        semester,
+                    ))
 
                 student = cur.fetchone()
 
@@ -5729,8 +5758,7 @@ def add_hod_election_candidate(election_id):
                     return jsonify({
                         "status": "error",
                         "message": (
-                            "Active student not found in this election's "
-                            "admission year and semester."
+                            "Active student is not eligible to stand in this election."
                         )
                     }), 404
 
@@ -8182,6 +8210,45 @@ def student_voting_history():
     except Exception:
         app.logger.exception("Student voting history retrieval failed")
         return jsonify({"status": "error", "message": "Could not load voting history."}), 503
+
+
+@app.get("/api/student/elections/<int:election_id>/results")
+@limiter.limit("60 per minute")
+def student_election_results(election_id):
+    """Return a closed election's aggregate result only to its participants.
+
+    This deliberately reuses the aggregate result payload.  It does not expose
+    ballots, voter identities, or any association between a participant and a
+    candidate choice.
+    """
+    auth_error = require_student()
+    if auth_error:
+        return auth_error
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                student = _student_record(cur, session["account_id"])
+                if not student:
+                    return jsonify({"status": "error", "message": "Student profile was not found."}), 404
+                cur.execute("""
+                    SELECT 1
+                    FROM voter_participation vp
+                    JOIN elections e ON e.id = vp.election_id
+                    WHERE vp.election_id = %s
+                      AND vp.student_id = %s
+                      AND e.status = 'CLOSED'
+                    LIMIT 1;
+                """, (election_id, student[0]))
+                if not cur.fetchone():
+                    return jsonify({
+                        "status": "error",
+                        "message": "Final results are available only to students who participated in this closed election.",
+                    }), 403
+                result = _election_result_payload(cur, election_id)
+        return jsonify({"status": "ok", "result": result}), 200
+    except Exception:
+        app.logger.exception("Student election result retrieval failed")
+        return jsonify({"status": "error", "message": "Could not load the final election result."}), 503
 
 
 @app.post("/api/hod/elections/<int:election_id>/candidates/<int:candidate_id>/reject")

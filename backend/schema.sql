@@ -70,7 +70,7 @@ CREATE TABLE elections (
     description TEXT NOT NULL DEFAULT '',
     election_type VARCHAR(30) NOT NULL
         CHECK (election_type IN (
-            'CR', 'FR', 'PRESIDENT', 'JOINT_SECRETARY', 'TECHNICAL',
+            'CR', 'FR', 'CUSTOM', 'PRESIDENT', 'JOINT_SECRETARY', 'TECHNICAL',
             'VICE_PRESIDENT', 'CULTURAL', 'SPORTS', 'OTHER'
         )),
     branch_id BIGINT REFERENCES branches(id),
@@ -89,14 +89,17 @@ CREATE TABLE elections (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (closes_at > opens_at),
     CHECK (
-        (election_type IN ('CR', 'FR')
+        (election_type IN ('CR', 'FR', 'CUSTOM')
             AND branch_id IS NOT NULL
             AND semester IS NOT NULL)
-        OR election_type NOT IN ('CR', 'FR')
+        OR election_type NOT IN ('CR', 'FR', 'CUSTOM')
     ),
     CHECK (
-        election_type NOT IN ('CR', 'FR')
-        OR (admission_year IS NOT NULL AND duration_minutes IS NOT NULL)
+        (election_type IN ('CR', 'FR', 'CUSTOM')
+            AND admission_year IS NOT NULL
+            AND academic_year IS NOT NULL
+            AND duration_minutes IS NOT NULL)
+        OR election_type NOT IN ('CR', 'FR', 'CUSTOM')
     )
 );
 

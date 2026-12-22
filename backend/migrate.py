@@ -54,6 +54,16 @@ MIGRATIONS = (
         "academic_year_index_repair_migration.sql",
         "nontransactional",
     ),
+    Migration(
+        "009_custom_branch_elections",
+        "custom_branch_elections_migration.sql",
+        "transactional",
+    ),
+    Migration(
+        "010_custom_branch_election_cohort",
+        "custom_branch_election_cohort_migration.sql",
+        "transactional",
+    ),
 )
 
 

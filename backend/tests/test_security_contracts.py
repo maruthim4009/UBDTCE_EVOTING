@@ -37,6 +37,7 @@ from app import (
     valid_admission_year,
     valid_email_address,
     create_principal_election,
+    create_hod_election,
     cast_student_vote,
     import_hod_students_bulk,
     _principal_eligible_candidates,
@@ -347,14 +348,20 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
     def test_presidential_voter_snapshot_is_not_limited_to_cr_holders(self):
         source = inspect.getsource(create_principal_election)
         self.assertNotIn("AND s.is_cr = TRUE", source)
-        self.assertIn("the CR-winner rule applies to candidates, not to voters", source)
+        self.assertIn("the CR/FR-winner rule applies to candidates, not to voters", source)
 
     def test_college_candidate_policy_is_enforced_server_side(self):
         self.assertEqual(
-            COLLEGE_ELECTION_POLICIES["PRESIDENT"]["winner_types"], ("CR",)
+            COLLEGE_ELECTION_POLICIES["PRESIDENT"]["winner_types"], ("CR", "FR")
         )
         self.assertEqual(
             COLLEGE_ELECTION_POLICIES["JOINT_SECRETARY"]["winner_types"], ("CR", "FR")
+        )
+        self.assertNotIn(
+            "CUSTOM", COLLEGE_ELECTION_POLICIES["PRESIDENT"]["winner_types"]
+        )
+        self.assertNotIn(
+            "CUSTOM", COLLEGE_ELECTION_POLICIES["JOINT_SECRETARY"]["winner_types"]
         )
         self.assertEqual(
             COLLEGE_ELECTION_POLICIES["CULTURAL"]["winner_types"], ()
@@ -391,8 +398,11 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
             hod_dashboard,
         )
         self.assertIn(
-            "academic_year: Number(electionForm.academic_year)", hod_dashboard
+            "requestBody.academic_year = Number(electionForm.academic_year);",
+            hod_dashboard,
         )
+        self.assertIn('<option value="CUSTOM">Custom branch election</option>', hod_dashboard)
+        self.assertNotIn("All active students in your branch", hod_dashboard)
         self.assertIn("presidentAcademicYear", principal_app)
         self.assertIn(
             "requestBody.academic_year = Number(presidentAcademicYear);",
@@ -424,6 +434,8 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
                 "006_performance_indexes",
                 "007_college_election_categories",
                 "008_academic_year_index_repair",
+                "009_custom_branch_elections",
+                "010_custom_branch_election_cohort",
             ],
         )
         self.assertEqual(list(pending_migrations({})), list(MIGRATIONS))
@@ -446,6 +458,31 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertIn("position_name VARCHAR(120)", schema)
         self.assertIn("'JOINT_SECRETARY'", schema)
         self.assertIn("ADD COLUMN IF NOT EXISTS position_name", migration)
+
+    def test_schema_and_migration_support_branch_custom_elections(self):
+        schema = (Path(__file__).resolve().parents[1] / "schema.sql").read_text(
+            encoding="utf-8"
+        )
+        migration = (
+            Path(__file__).resolve().parents[1]
+            / "custom_branch_elections_migration.sql"
+        ).read_text(encoding="utf-8")
+        self.assertIn("'CUSTOM'", schema)
+        self.assertIn("elections_custom_branch_check", migration)
+        self.assertIn("idx_elections_branch_representative_academic_year", migration)
+
+        cohort_migration = (
+            Path(__file__).resolve().parents[1]
+            / "custom_branch_election_cohort_migration.sql"
+        ).read_text(encoding="utf-8")
+        self.assertIn("academic_year IS NOT NULL", cohort_migration)
+
+    def test_custom_branch_elections_use_a_cohort_without_annual_cr_fr_limit(self):
+        source = inspect.getsource(create_hod_election)
+        self.assertIn("if election_type in ANNUAL_REPRESENTATIVE_ELECTION_TYPES", source)
+        self.assertIn("s.admission_year = %s", source)
+        self.assertIn("s.academic_year = %s", source)
+        self.assertNotIn("Custom branch elections cannot be limited", source)
 
 
 if __name__ == "__main__":

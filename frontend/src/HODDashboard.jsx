@@ -26,6 +26,21 @@ async function readResponse(response) {
   return data;
 }
 
+function formatElectionDate(value) {
+  return value ? new Date(value).toLocaleString() : "—";
+}
+
+function candidateInitials(candidate) {
+  const label = candidate.name || candidate.usn || "Candidate";
+  return label
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase();
+}
+
 export default function HODDashboard({ currentUser, onLogout }) {
   const [activePage, setActivePage] = useState("overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -56,14 +71,6 @@ export default function HODDashboard({ currentUser, onLogout }) {
 
   const [studentSubmitting, setStudentSubmitting] = useState(false);
   const [studentActionBusy, setStudentActionBusy] = useState(false);
-  const [classes, setClasses] = useState([]);
-  
-const [classesBranch, setClassesBranch] = useState("");
-const [classesLoading, setClassesLoading] = useState(false);
-const [classesError, setClassesError] = useState("");
-const [classYearFilter, setClassYearFilter] = useState("");
-const [classAcademicYearFilter, setClassAcademicYearFilter] = useState("");
-const [classSemesterFilter, setClassSemesterFilter] = useState("");
   const [individualAddMessage, setIndividualAddMessage] = useState("");
 
   const [importYear, setImportYear] = useState(defaultAdmissionYear);
@@ -106,8 +113,8 @@ const [classSemesterFilter, setClassSemesterFilter] = useState("");
   const menuItems = [
     { id: "overview", icon: "▦", label: "Overview" },
     { id: "students", icon: "♙", label: "Student Management" },
-    { id: "classes", icon: "▤", label: "Classes & Semesters" },
-    { id: "elections", icon: "◷", label: "CR / FR Elections" },
+    { id: "registered-students", icon: "▤", label: "Registered Students" },
+    { id: "elections", icon: "◷", label: "Branch Elections" },
     { id: "candidates", icon: "♧", label: "Candidates" },
     { id: "results", icon: "▥", label: "Election Results" },
   ];
@@ -115,30 +122,22 @@ const [classSemesterFilter, setClassSemesterFilter] = useState("");
   const activeItem = menuItems.find(
     (item) => item.id === activePage
   );
-  const filteredClasses = classes.filter((classItem) => {
-  const yearMatches =
-    !classYearFilter ||
-    String(classItem.admission_year) === classYearFilter;
-  const academicYearMatches =
-    !classAcademicYearFilter ||
-    (classAcademicYearFilter === "null"
-      ? classItem.academic_year === null
-      : String(classItem.academic_year ?? "") === classAcademicYearFilter);
-
-  const semesterMatches =
-    !classSemesterFilter ||
-    String(classItem.semester) === classSemesterFilter;
-
-  return yearMatches && academicYearMatches && semesterMatches;
-});
-  const classSemesters = useMemo(
-    () => [...new Set(classes
-      .map((classItem) => classItem.semester)
-      .filter((semester) => semester != null))].sort((left, right) => left - right),
-    [classes]
-  );
-  const hasStudentsWithoutAcademicYear = classes.some(
-    (classItem) => classItem.academic_year === null
+  const electionGroups = useMemo(() => ({
+    ongoing: elections.filter((election) => election.status === "OPEN"),
+    upcoming: elections.filter((election) => ["DRAFT", "SCHEDULED"].includes(election.status)),
+    closed: elections.filter((election) => election.status === "CLOSED"),
+  }), [elections]);
+  const unavailableAnnualElectionTypes = useMemo(() => new Set(
+    elections
+      .filter((election) => (
+        ["CR", "FR"].includes(election.election_type)
+        && String(election.academic_year) === String(electionForm.academic_year)
+      ))
+      .map((election) => election.election_type)
+  ), [elections, electionForm.academic_year]);
+  const annualElectionUnavailable = (
+    ["CR", "FR"].includes(electionForm.election_type)
+    && unavailableAnnualElectionTypes.has(electionForm.election_type)
   );
   const fullName = currentUser?.full_name || "Department Head";
 
@@ -280,7 +279,7 @@ const [classSemesterFilter, setClassSemesterFilter] = useState("");
 }
 
   useEffect(() => {
-    if (activePage === "students") {
+    if (activePage === "registered-students") {
       const controller = new AbortController();
       // Fetching starts an asynchronous state update; it is not a synchronous effect update.
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -291,34 +290,6 @@ const [classSemesterFilter, setClassSemesterFilter] = useState("");
     // loadStudents intentionally uses the listed query values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePage, studentSearch, filterSemester, filterYear, filterAcademicYear, studentPage]);
-
-  async function loadClasses() {
-  setClassesLoading(true);
-  setClassesError("");
-
-  try {
-    const response = await fetch(`${API_BASE}/classes`, {
-      method: "GET",
-      credentials: "include",
-      headers: {
-        "X-Requested-With": "XMLHttpRequest"
-      }
-    });
-
-    const data = await readResponse(response);
-
-    setClasses(data.classes || []);
-    setClassesBranch(data.branch || "");
-  } catch (error) {
-    setClassesError(
-      error.message === "Failed to fetch"
-        ? "Cannot connect to Flask. Check that the backend is running."
-        : error.message
-    );
-  } finally {
-    setClassesLoading(false);
-  }
-} 
 
   async function loadHodElections() {
     setElectionsLoading(true);
@@ -358,21 +329,30 @@ const [classSemesterFilter, setClassSemesterFilter] = useState("");
   async function handleCreateElection(event) {
     event.preventDefault();
     if (electionActionKey) return;
+    if (annualElectionUnavailable) {
+      setElectionError(
+        `${electionForm.election_type} election has already been conducted for the ${electionForm.academic_year} academic year.`
+      );
+      return;
+    }
     setElectionActionKey("create");
     setElectionError("");
     setElectionMessage("");
+    const requestBody = {
+      title: electionForm.title,
+      description: electionForm.description,
+      election_type: electionForm.election_type,
+      duration_minutes: Number(electionForm.duration_minutes),
+    };
+    requestBody.admission_year = Number(electionForm.admission_year);
+    requestBody.academic_year = Number(electionForm.academic_year);
+    requestBody.semester = Number(electionForm.semester);
     try {
       const data = await readResponse(await fetch(`${API_BASE}/elections`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
-        body: JSON.stringify({
-          ...electionForm,
-          admission_year: Number(electionForm.admission_year),
-          academic_year: Number(electionForm.academic_year),
-          semester: Number(electionForm.semester),
-          duration_minutes: Number(electionForm.duration_minutes),
-        }),
+        body: JSON.stringify(requestBody),
       }));
       setElectionMessage(data.message || "Election created as a draft.");
       setElectionForm({ title: "", description: "", election_type: "CR", admission_year: "", academic_year: "", semester: "", duration_minutes: "30" });
@@ -476,9 +456,6 @@ const [classSemesterFilter, setClassSemesterFilter] = useState("");
   setStudentMessage("");
   setStudentError("");
 
-  if (page === "students" || page === "classes") {
-    void loadClasses();
-  }
   if (page === "elections" || page === "candidates" || page === "results") {
     loadHodElections();
   }
@@ -963,11 +940,6 @@ async function handleConfirmImport() {
           </div>
 
           <div className="hod-topbar-right">
-            <div className="hod-secure-status">
-              <span />
-              Secure session
-            </div>
-
             <div className="hod-topbar-avatar">
               {initials || "H"}
             </div>
@@ -987,7 +959,7 @@ async function handleConfirmImport() {
                   <h2>Welcome back, {fullName}</h2>
 
                   <p>
-                    Manage students, classes and department elections
+                    Manage students and department elections
                     from your dashboard.
                   </p>
                 </div>
@@ -1012,15 +984,6 @@ async function handleConfirmImport() {
                   </div>
                   <strong>—</strong>
                   <p>Registered students</p>
-                </article>
-
-                <article className="hod-stat-card">
-                  <div className="hod-stat-top">
-                    <span>Active Classes</span>
-                    <span className="hod-stat-icon purple">▤</span>
-                  </div>
-                  <strong>—</strong>
-                  <p>Academic groups</p>
                 </article>
 
                 <article className="hod-stat-card">
@@ -1057,18 +1020,18 @@ async function handleConfirmImport() {
                 >
                   <span className="hod-quick-icon blue">♙</span>
                   <strong>Manage Students</strong>
-                  <p>Add, update and view student records.</p>
+                  <p>Register students by bulk upload or individually.</p>
                   <span className="hod-quick-link">Open module →</span>
                 </button>
 
                 <button
                   type="button"
                   className="hod-quick-card"
-                  onClick={() => changePage("classes")}
+                  onClick={() => changePage("registered-students")}
                 >
                   <span className="hod-quick-icon purple">▤</span>
-                  <strong>Manage Classes</strong>
-                  <p>Manage academic years and semesters.</p>
+                  <strong>Registered Students</strong>
+                  <p>View, filter, activate, and manage registered students.</p>
                   <span className="hod-quick-link">Open module →</span>
                 </button>
 
@@ -1079,31 +1042,122 @@ async function handleConfirmImport() {
                 >
                   <span className="hod-quick-icon orange">◷</span>
                   <strong>Manage Elections</strong>
-                  <p>Create and manage CR / FR elections.</p>
+                  <p>Create and manage CR, FR, and custom branch elections.</p>
                   <span className="hod-quick-link">Open module →</span>
                 </button>
               </section>
             </>
           )}
 
-          {/* STUDENT MANAGEMENT */}
-          {activePage === "students" && (
+          {/* STUDENT MANAGEMENT AND REGISTERED STUDENTS */}
+          {(activePage === "students" || activePage === "registered-students") && (
             <section className="hod-students-module">
 
-              {/* No second Student Management heading here.
-                  The top bar already displays that heading. */}
+              {activePage === "students" && <>
+              <header className="hod-student-management-hero">
+                <div>
+                  <span>STUDENT MANAGEMENT</span>
+                  <h2>Manage student records</h2>
+                </div>
+                <span className="hod-student-management-mark" aria-hidden="true">♙</span>
+              </header>
 
-              {/* 01 - BULK UPLOAD */}
+              {importPreview ? (
+                <section className="hod-import-review-workspace" aria-labelledby="import-review-title">
+                  <section className="hod-import-preview">
+                    <header className="hod-import-preview-header">
+                      <div className="hod-import-review-heading">
+                        <h3 id="import-review-title">Student import review</h3>
+                      </div>
+                      <button
+                        type="button"
+                        className="hod-import-cancel-button"
+                        onClick={() => {
+                          setImportPreview(null);
+                          setImportFile(null);
+                          setImportMessage("");
+                        }}
+                      >
+                        Start over
+                      </button>
+                    </header>
+
+                    <div className="hod-import-preview-context" aria-label="Import details">
+                      <div><span>Branch</span><strong>{importPreview.branch}</strong></div>
+                      <div><span>Admission year</span><strong>{importPreview.admission_year}</strong></div>
+                      <div><span>Academic year</span><strong>{importPreview.academic_year}</strong></div>
+                      <div><span>Semester</span><strong>Semester {importPreview.semester}</strong></div>
+                    </div>
+
+                    {importPreview.valid_rows?.length > 0 && (
+                      <section className="hod-import-preview-section hod-import-preview-section--valid">
+                        <header className="hod-import-preview-section-header">
+                          <h4>Validated students</h4>
+                          <strong>{importPreview.valid_rows.length} <span>records</span></strong>
+                        </header>
+                        <div className="hod-import-preview-table">
+                          <table>
+                            <thead><tr><th scope="col">#</th><th scope="col">Student</th><th scope="col">USN</th><th scope="col">Email address</th><th scope="col">Academic details</th></tr></thead>
+                            <tbody>{importPreview.valid_rows.map((student, index) => (
+                              <tr key={student.row}>
+                                <td><span className="hod-import-row-number">{String(index + 1).padStart(2, "0")}</span></td>
+                                <td><div className="hod-import-student"><span aria-hidden="true">{student.name?.trim().charAt(0).toUpperCase() || "—"}</span><strong>{student.name}</strong></div></td>
+                                <td><code>{student.usn}</code></td>
+                                <td><span className="hod-import-email">{student.email}</span></td>
+                                <td><div className="hod-import-academic"><span>Sem {importPreview.semester}</span><small>{importPreview.admission_year} admission · {importPreview.academic_year} academic</small></div></td>
+                              </tr>
+                            ))}</tbody>
+                          </table>
+                        </div>
+                      </section>
+                    )}
+
+                    {importPreview.invalid_rows?.length > 0 && (
+                      <section className="hod-import-preview-section is-invalid">
+                        <header className="hod-import-preview-section-header">
+                          <h4>Records to correct</h4>
+                          <strong>{importPreview.invalid_rows.length} <span>records</span></strong>
+                        </header>
+                        <div className="hod-import-preview-table">
+                          <table>
+                            <thead><tr><th scope="col">Row</th><th scope="col">Student</th><th scope="col">USN</th><th scope="col">Email address</th><th scope="col">What to correct</th></tr></thead>
+                            <tbody>{importPreview.invalid_rows.map((student) => (
+                              <tr key={student.row}>
+                                <td><span className="hod-import-row-number">{student.row}</span></td>
+                                <td><div className="hod-import-student"><span aria-hidden="true">{student.name?.trim().charAt(0).toUpperCase() || "—"}</span><strong>{student.name || "Missing name"}</strong></div></td>
+                                <td><code>{student.usn || "—"}</code></td>
+                                <td><span className="hod-import-email">{student.email || "—"}</span></td>
+                                <td><div className="hod-import-errors">{student.errors.map((error) => <span key={error}>{error}</span>)}</div></td>
+                              </tr>
+                            ))}</tbody>
+                          </table>
+                        </div>
+                      </section>
+                    )}
+                  </section>
+
+                  <footer className="hod-import-review-actions">
+                    <button
+                      type="button"
+                      className="hod-primary-button"
+                      disabled={importing || importPreview.valid_count === 0}
+                      onClick={handleConfirmImport}
+                    >
+                      {importing
+                        ? "Importing..."
+                        : importPreview.valid_count > 0
+                          ? `Confirm & Import ${importPreview.valid_count} Students`
+                          : "No Valid Students to Import"}
+                    </button>
+                  </footer>
+                </section>
+              ) : (
+              <div className="hod-student-management-grid">
               <section className="hod-student-panel">
                 <div className="hod-panel-heading">
-                  <div className="hod-panel-number">01</div>
-
                   <div>
-                    <h3>Bulk Upload</h3>
-                    <p>
-                      Select the admission year, academic year and semester, then
-                      choose your Excel or CSV file.
-                    </p>
+                    <h3>Bulk import</h3>
+                    <p>Upload a CSV or XLSX file.</p>
                   </div>
                 </div>
 
@@ -1186,144 +1240,25 @@ async function handleConfirmImport() {
                     {importMessage}
                   </p>
                 )}
-                {importPreview && (
-  <div className="hod-import-preview">
-   <div className="hod-import-preview-header">
-  <h4>Validation Preview</h4>
-
-  <button
-    type="button"
-    className="hod-import-cancel-button"
-    onClick={() => {
-      setImportPreview(null);
-      setImportFile(null);
-      setImportMessage("");
-    }}
-  >
-    Cancel
-  </button>
-</div>
-
-    <p>
-      Branch: {importPreview.branch} |
-      Admission Year: {importPreview.admission_year} |
-      Academic Year: {importPreview.academic_year} |
-      Semester: {importPreview.semester}
-    </p>
-
-    <p>
-      Valid: {importPreview.valid_count} |
-      Invalid: {importPreview.invalid_count}
-    </p>
-
-    {importPreview.valid_rows?.length > 0 && (
-      <>
-        <h4>Valid Students</h4>
-        <table>
-  <thead>
-    <tr>
-      <th>Name</th>
-      <th>USN</th>
-      <th>Email</th>
-      <th>Semester</th>
-      <th>Admission Year</th>
-      <th>Academic Year</th>
-    </tr>
-  </thead>
-
-  <tbody>
-    {importPreview.valid_rows.map((student) => (
-      <tr key={student.row}>
-        <td>{student.name}</td>
-        <td>{student.usn}</td>
-        <td>{student.email}</td>
-        <td>{importPreview.semester}</td>
-        <td>{importPreview.admission_year}</td>
-        <td>{importPreview.academic_year}</td>
-      </tr>
-    ))}
-  </tbody>
-</table>
-      </>
-    )}
-
-    {importPreview.invalid_rows?.length > 0 && (
-      <>
-        <h4>Invalid Students</h4>
-        <table>
-  <thead>
-    <tr>
-      <th>Row</th>
-      <th>Name</th>
-      <th>USN</th>
-      <th>Email</th>
-      <th>Semester</th>
-      <th>Admission Year</th>
-      <th>Academic Year</th>
-      <th>Validation Errors</th>
-    </tr>
-  </thead>
-
-  <tbody>
-    {importPreview.invalid_rows.map((student) => (
-      <tr key={student.row}>
-        <td>{student.row}</td>
-        <td>{student.name}</td>
-        <td>{student.usn}</td>
-        <td>{student.email}</td>
-        <td>{importPreview.semester}</td>
-        <td>{importPreview.admission_year}</td>
-        <td>{importPreview.academic_year}</td>
-        <td>{student.errors.join(", ")}</td>
-      </tr>
-    ))}
-  </tbody>
-</table>
-      </>
-    )}
-  </div>
-)}
-
-                {importPreview ? (
-  <button
-    type="button"
-    className="hod-primary-button"
-    disabled={importing || importPreview.valid_count === 0}
-    onClick={handleConfirmImport}
-  >
-    {importing
-      ? "Importing..."
-      : importPreview.valid_count > 0
-        ? `Confirm & Import ${importPreview.valid_count} Students`
-        : "No Valid Students to Import"}
-  </button>
-) : (
-  <button
-    type="button"
-    className="hod-primary-button"
-    disabled={!importFile || !importAcademicYear || !importSemester || importing}
-    onClick={handleImport}
-  >
-    {importing ? "Validating..." : "Preview & Validate"}
-  </button>
-)}
+                <button
+                  type="button"
+                  className="hod-primary-button"
+                  disabled={!importFile || !importAcademicYear || !importSemester || importing}
+                  onClick={handleImport}
+                >
+                  {importing ? "Validating..." : "Preview & Validate"}
+                </button>
                 <p className="hod-import-note">
                   Review the validated student records before confirming the import.
                   Only valid records will be registered.
                 </p>
               </section>
 
-              {/* 02 - INDIVIDUAL ADD */}
               <section className="hod-student-panel">
                 <div className="hod-panel-heading">
-                  <div className="hod-panel-number">02</div>
-
                   <div>
-                    <h3>Individual Add</h3>
-                    <p>
-                      Register one student manually. The branch is
-                      determined by your HOD account.
-                    </p>
+                    <h3>Add a student</h3>
+                    <p>Create one student record.</p>
                   </div>
                 </div>
 
@@ -1451,18 +1386,26 @@ async function handleConfirmImport() {
 )}
               </section>
 
-              {/* 03 - REGISTERED STUDENTS */}
-              <section className="hod-student-panel">
-                <div className="hod-panel-heading">
-                  <div className="hod-panel-number">03</div>
+              </div>
+              )}
+              </>}
 
-                  <div>
-                    <h3>Registered Student Management</h3>
-                    <p>
-                      Filter students by admission year, academic year, semester
-                      or USN. Select records to manage them.
-                    </p>
-                  </div>
+              {activePage === "registered-students" && <>
+              <header className="hod-registered-students-hero">
+                <div>
+                  <span>STUDENT DIRECTORY</span>
+                  <h2>Registered students</h2>
+                </div>
+                <div className="hod-registered-students-total">
+                  <strong>{studentPagination?.total_students ?? "—"}</strong>
+                  <span>students</span>
+                </div>
+              </header>
+
+              <section className="hod-student-panel hod-registered-students-panel">
+                <div className="hod-directory-heading">
+                  <h3>Student records</h3>
+                  <span>{studentPagination?.total_students ?? 0} total</span>
                 </div>
 
                 <div className="hod-student-filters">
@@ -1500,9 +1443,7 @@ async function handleConfirmImport() {
                       {admissionYears.map((year) => (
                         <option key={year} value={year}>{year}</option>
                       ))}
-                      {hasStudentsWithoutAcademicYear && (
-                        <option value="null">Not specified</option>
-                      )}
+                      <option value="null">Not specified</option>
                     </select>
                   </label>
 
@@ -1518,7 +1459,7 @@ async function handleConfirmImport() {
                     >
                       <option value="">All Semesters</option>
 
-                      {classSemesters.map((semester) => (
+                      {semesters.map((semester) => (
                         <option key={semester} value={semester}>
                           Semester {semester}
                         </option>
@@ -1543,7 +1484,7 @@ async function handleConfirmImport() {
 
                 <div className="hod-student-toolbar">
                   <span>
-                    {visibleStudents.length} matching student(s)
+                    {studentPagination?.total_students ?? visibleStudents.length} matching student(s)
                   </span>
 
                  
@@ -1576,11 +1517,11 @@ async function handleConfirmImport() {
 
                       {selectedUnactivatedStudentIds.length > 0 && <button
                         type="button"
-                        className="hod-primary-button"
+                        className="hod-resend-activation-button"
                         disabled={studentActionBusy}
                         onClick={() => handleResendActivation(selectedUnactivatedStudentIds)}
                       >
-                        Queue pending invitations
+                        Resend activation links
                       </button>}
                     </div>
                   </div>
@@ -1621,7 +1562,7 @@ async function handleConfirmImport() {
                           <th>Admission Year</th>
                           <th>Academic Year</th>
                           <th>Status</th>
-                          <th>Action</th>
+                          <th>Actions</th>
                         </tr>
                       </thead>
 
@@ -1658,11 +1599,10 @@ async function handleConfirmImport() {
                               >
                                 {student.is_active ? "Active" : "Inactive"}
                               </span>
-                              <br />
-                              <small>{student.is_activated ? "Activated" : student.activation_email_status === "FAILED" ? "Invitation failed — retry available" : student.activation_email_failure_kind === "TEMPORARY" ? "Invitation retry scheduled" : `Activation: ${student.activation_email_status || "pending"}`}</small>
                             </td>
 
                             <td>
+                              <div className="hod-student-actions">
                               <button
                                 type="button"
                                 disabled={studentActionBusy}
@@ -1686,7 +1626,8 @@ async function handleConfirmImport() {
                               {student.is_active && !student.is_activated && (
                                 <button
                                   type="button"
-                                disabled={studentActionBusy}
+                                  className="hod-resend-activation-button"
+                                  disabled={studentActionBusy}
                                   onClick={() => handleResendActivation([student.id])}
                                 >
                                   {student.activation_email_status === "FAILED"
@@ -1694,6 +1635,7 @@ async function handleConfirmImport() {
                                     : "Resend invitation"}
                                 </button>
                               )}
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -1730,179 +1672,9 @@ async function handleConfirmImport() {
                   </p>
                 )}
               </section>
+              </>}
             </section>
           )}
-
-          {/* CLASSES & SEMESTERS */}
-{activePage === "classes" && (
-  <section className="hod-classes-module">
-
-    <div className="hod-classes-toolbar">
-  <p>
-    Select admission year, academic year and semester to view the corresponding class.
-  </p>
-
-  <div className="hod-class-filters">
-    <label>
-      Admission Year
-
-      <select
-        value={classYearFilter}
-        onChange={(event) =>
-          setClassYearFilter(event.target.value)
-        }
-      >
-        <option value="">Select admission year</option>
-
-        {admissionYears.map((year) => (
-          <option key={year} value={year}>
-            {year}
-          </option>
-        ))}
-      </select>
-    </label>
-
-    <label>
-      Academic Year
-
-      <select
-        value={classAcademicYearFilter}
-        onChange={(event) =>
-          setClassAcademicYearFilter(event.target.value)
-        }
-      >
-        <option value="">Select academic year</option>
-
-        {admissionYears.map((year) => (
-          <option key={year} value={year}>
-            {year}
-          </option>
-        ))}
-        {hasStudentsWithoutAcademicYear && (
-          <option value="null">Not specified</option>
-        )}
-      </select>
-    </label>
-
-    <label>
-      Semester
-
-      <select
-        value={classSemesterFilter}
-        onChange={(event) =>
-          setClassSemesterFilter(event.target.value)
-        }
-      >
-        <option value="">Select semester</option>
-
-        {classSemesters.map((semester) => (
-          <option key={semester} value={semester}>
-            Semester {semester}
-          </option>
-        ))}
-      </select>
-    </label>
-  </div>
-</div>
-
-
-    {classesError && (
-      <p className="hod-student-error" role="alert">
-        {classesError}
-      </p>
-    )}
-
-    {classesLoading ? (
-      <div className="hod-student-empty">
-        Loading classes from database...
-      </div>
-   ) : !classYearFilter || !classAcademicYearFilter || !classSemesterFilter ? (
-  <div className="hod-student-empty">
-    Select an admission year, academic year and semester to view classes.
-  </div>
-) : filteredClasses.length === 0 ? (
-      <div className="hod-student-empty">
-        No classes found. Register students to see classes here.
-      </div>
-    ) : (
-      <>
-        <p className="hod-classes-branch">
-          Department: <strong>{classesBranch}</strong>
-        </p>
-
-        <div className="hod-classes-grid">
-          {filteredClasses.map((classItem) => (
-            
-            <article
-  className="hod-class-card"
-  key={`${classItem.admission_year}-${classItem.academic_year}-${classItem.semester}`}
-  role="button"
-  tabIndex={0}
-  onClick={() => {
-    setFilterYear(String(classItem.admission_year));
-    setFilterAcademicYear(
-      classItem.academic_year === null ? "null" : String(classItem.academic_year)
-    );
-    setFilterSemester(String(classItem.semester));
-    setActivePage("students");
-    setSidebarOpen(false);
-  }}
-  onKeyDown={(event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      event.currentTarget.click();
-    }
-  }}
->
-              <div className="hod-class-card-header">
-                <div>
-                  <span>ADMISSION YEAR</span>
-                  <h3>{classItem.admission_year || "Not specified"}</h3>
-                </div>
-
-                <div>
-                  <span>ACADEMIC YEAR</span>
-                  <h3>{classItem.academic_year ?? "Not specified"}</h3>
-                </div>
-
-                <span className="hod-class-semester">
-                  Semester {classItem.semester}
-                </span>
-              </div>
-
-              <div className="hod-class-total">
-                <strong>{classItem.total_students}</strong>
-                <span>Total Students</span>
-              </div>
-
-              <div className="hod-class-stats">
-                <div>
-                  <strong>{classItem.active_students}</strong>
-                  <span>Active</span>
-                </div>
-
-                <div>
-                  <strong>{classItem.inactive_students}</strong>
-                  <span>Inactive</span>
-                </div>
-
-                <div>
-                  <strong>{classItem.cr_count}</strong>
-                  <span>CR</span>
-                </div>
-
-                <div>
-                  <strong>{classItem.fr_count}</strong>
-                  <span>FR</span>
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      </>
-    )}
-  </section>
-)}
 
 {/* OTHER MODULES */}
 {electionError && <p className="hod-student-error" role="alert">{electionError}</p>}
@@ -1911,34 +1683,34 @@ async function handleConfirmImport() {
 {activePage === "elections" && (
   <section className="hod-election-module">
     <header className="hod-election-hero">
-      <div><span>DEPARTMENT ELECTIONS</span><h2>CR &amp; FR election control</h2><p>Create a class-specific draft, review candidates, then open a secure timed ballot.</p></div>
+        <div><span>DEPARTMENT ELECTIONS</span><h2>Branch elections</h2><p>Create, review, and conduct elections.</p></div>
       <div aria-hidden="true">▣</div>
     </header>
     <div className="hod-election-workspace">
       <aside className="hod-election-create-panel">
-        <div className="hod-candidate-panel-heading"><span>01</span><div><h3>Create a draft</h3><p>Academic eligibility is snapshotted at creation.</p></div></div>
+        <div className="hod-candidate-panel-heading"><span>01</span><div><h3>Create an election</h3></div></div>
         <form className="hod-election-form" onSubmit={handleCreateElection}>
           <label>Election title<input value={electionForm.title} onChange={(event) => setElectionForm((previous) => ({ ...previous, title: event.target.value }))} maxLength="200" placeholder="e.g. CSE CR Election" required /></label>
           <label>Description <small>Optional</small><textarea value={electionForm.description} onChange={(event) => setElectionForm((previous) => ({ ...previous, description: event.target.value }))} maxLength="5000" rows="3" placeholder="Brief election context" /></label>
           <div className="hod-election-form-grid">
-            <label>Representative type<select value={electionForm.election_type} onChange={(event) => setElectionForm((previous) => ({ ...previous, election_type: event.target.value }))}><option value="CR">Class Representative</option><option value="FR">Faculty Representative</option></select></label>
-            <label>Admission year<select value={electionForm.admission_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, admission_year: event.target.value }))} required><option value="">Select year</option>{admissionYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
-            <label>Academic year<select value={electionForm.academic_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, academic_year: event.target.value }))} required><option value="">Select year</option>{admissionYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
-            <label>Semester<select value={electionForm.semester} onChange={(event) => setElectionForm((previous) => ({ ...previous, semester: event.target.value }))} required><option value="">Select semester</option>{semesters.map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}</select></label>
+            <label>Election type<select value={electionForm.election_type} onChange={(event) => setElectionForm((previous) => ({ ...previous, election_type: event.target.value }))}><option value="CR" disabled={unavailableAnnualElectionTypes.has("CR")}>Class Representative {unavailableAnnualElectionTypes.has("CR") ? "(conducted)" : "(annual)"}</option><option value="FR" disabled={unavailableAnnualElectionTypes.has("FR")}>Faculty Representative {unavailableAnnualElectionTypes.has("FR") ? "(conducted)" : "(annual)"}</option><option value="CUSTOM">Custom branch election</option></select></label>
+            <label>Admission year<select value={electionForm.admission_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, admission_year: event.target.value }))} required><option value="">Select year</option>{admissionYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Academic year<select value={electionForm.academic_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, academic_year: event.target.value }))} required><option value="">Select year</option>{admissionYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Semester<select value={electionForm.semester} onChange={(event) => setElectionForm((previous) => ({ ...previous, semester: event.target.value }))} required><option value="">Select semester</option>{semesters.map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}</select></label>
             <label>Voting minutes<input type="number" min="1" max="10080" value={electionForm.duration_minutes} onChange={(event) => setElectionForm((previous) => ({ ...previous, duration_minutes: event.target.value }))} required /></label>
           </div>
-          <button type="submit" disabled={Boolean(electionActionKey)}>{electionActionKey === "create" ? "Creating…" : "Create draft"} <span aria-hidden="true">→</span></button>
+          {annualElectionUnavailable && <p className="hod-election-annual-notice">{electionForm.election_type} election is already complete for this academic year.</p>}
+          <button type="submit" disabled={Boolean(electionActionKey) || annualElectionUnavailable}>{electionActionKey === "create" ? "Creating…" : "Create draft"} <span aria-hidden="true">→</span></button>
         </form>
       </aside>
       <section className="hod-election-list-panel">
         <div className="hod-candidate-list-heading"><div><span className="hod-candidate-eyebrow">02 · ELECTION DIRECTORY</span><h3>Department elections</h3><p>Each card shows the live workflow state and approved candidate readiness.</p></div><strong className="hod-election-total">{elections.length} election{elections.length === 1 ? "" : "s"}</strong></div>
-        {electionsLoading ? <div className="hod-election-empty"><span>◌</span><h4>Loading elections</h4><p>Retrieving your department election directory.</p></div> : elections.length === 0 ? <div className="hod-election-empty"><span>▣</span><h4>No elections created</h4><p>Create a class-specific draft from the panel on the left.</p></div> : <div className="hod-election-card-grid">{elections.map((election) => <article className="hod-election-card" key={election.id}>
+        {electionsLoading ? <div className="hod-election-empty"><span>◌</span><h4>Loading elections</h4></div> : elections.length === 0 ? <div className="hod-election-empty"><span>▣</span><h4>No elections created</h4></div> : <div className="hod-election-card-grid">{elections.map((election) => <article className="hod-election-card" key={election.id}>
           <div className="hod-election-card-top"><span className="hod-election-type">{election.election_type}</span><span className={`hod-election-status ${election.status.toLowerCase()}`}>{election.status}</span></div>
           <h4>{election.title}</h4>
-          <p className="hod-election-cohort">{election.admission_year} · Semester {election.semester}</p>
-          <p className="hod-election-description">{election.description || "No additional description provided."}</p>
+          <p className="hod-election-cohort">{election.admission_year && election.academic_year && election.semester ? `Admission ${election.admission_year} · Academic ${election.academic_year} · Semester ${election.semester}` : "Branch-wide electorate · All active students"}</p>
+          {election.description && <p className="hod-election-description">{election.description}</p>}
+          <dl className="hod-election-dates"><div><dt>{election.status === "CLOSED" ? "Opened" : "Opens"}</dt><dd>{formatElectionDate(election.opens_at)}</dd></div><div><dt>{election.status === "CLOSED" ? "Closed" : "Closes"}</dt><dd>{formatElectionDate(election.closes_at)}</dd></div></dl>
           <div className="hod-election-metrics"><div><strong>{election.eligible_voters}</strong><span>eligible voters</span></div><div><strong>{election.approved_candidates}</strong><span>approved candidates</span></div><div><strong>{election.duration_minutes}</strong><span>minutes</span></div></div>
-          <div className="hod-election-actions">{election.status === "DRAFT" && <><button type="button" className="edit" disabled={Boolean(electionActionKey)} onClick={() => handleEditElection(election)}>Edit</button><button type="button" className="start" disabled={Boolean(electionActionKey)} onClick={() => changeElectionStatus(election.id, "start")}>{electionActionKey === `election-${election.id}-start` ? "Starting…" : "Start voting"}</button></>}{election.status === "OPEN" && <button type="button" className="close" disabled={Boolean(electionActionKey)} onClick={() => changeElectionStatus(election.id, "close")}>{electionActionKey === `election-${election.id}-close` ? "Closing…" : "Close voting"}</button>}{election.status === "CLOSED" && <button type="button" className="results" onClick={() => { setActivePage("results"); loadResult(election.id); }}>View results</button>}</div>
+          <div className="hod-election-actions">{election.status === "DRAFT" && <><button type="button" className="edit" disabled={Boolean(electionActionKey)} onClick={() => handleEditElection(election)}>Edit</button><button type="button" className="start" disabled={Boolean(electionActionKey)} onClick={() => changeElectionStatus(election.id, "start")}>{electionActionKey === `election-${election.id}-start` ? "Starting…" : "Start voting"}</button></>}{election.status === "OPEN" && <button type="button" className="close" disabled={Boolean(electionActionKey)} onClick={() => changeElectionStatus(election.id, "close")}>{electionActionKey === `election-${election.id}-close` ? "Closing…" : "Close voting"}</button>}{election.status === "CLOSED" && <button type="button" className="results" onClick={() => { setActivePage("results"); loadResult(election.id); }}>View final results</button>}</div>
         </article>)}</div>}
       </section>
     </div>
@@ -1980,7 +1752,7 @@ async function handleConfirmImport() {
           <fieldset className="hod-symbol-picker" disabled={!selectedElectionId || !candidateSymbols.length}>
             <legend>Election symbol <small>Unique within this election</small></legend>
             <div className="hod-symbol-grid">
-              {candidateSymbols.map((symbol) => <button key={symbol.key} type="button" className={candidateSymbolKey === symbol.key ? "selected" : ""} onClick={() => setCandidateSymbolKey(symbol.key)} aria-pressed={candidateSymbolKey === symbol.key} title={symbol.label}><span>{symbol.glyph}</span><small>{symbol.label}</small></button>)}
+              {candidateSymbols.map((symbol) => <button key={symbol.key} type="button" className={candidateSymbolKey === symbol.key ? "selected" : ""} onClick={() => setCandidateSymbolKey(symbol.key)} aria-label={symbol.label} aria-pressed={candidateSymbolKey === symbol.key} title={symbol.label}><span>{symbol.glyph}</span></button>)}
             </div>
             {!candidateSymbols.length && <p>Loading approved symbols…</p>}
           </fieldset>
@@ -2012,7 +1784,6 @@ async function handleConfirmImport() {
             </div>
             <h4>{candidate.name}</h4>
             <p className="hod-candidate-usn">USN · {candidate.usn}</p>
-            <p className="hod-candidate-symbol-label">{candidate.symbol?.label || "Symbol pending"}</p>
             <p className="hod-candidate-manifesto">{candidate.manifesto || "No manifesto submitted."}</p>
             {reviewStatus === "PENDING" || !candidate.is_approved ? <div className="hod-candidate-actions"><button type="button" className="approve" disabled={Boolean(electionActionKey)} onClick={() => reviewCandidate(candidate.id, "approve")}>{electionActionKey === `candidate-${candidate.id}` ? "Saving…" : "Approve"}</button><button type="button" className="reject" disabled={Boolean(electionActionKey)} onClick={() => reviewCandidate(candidate.id, "reject")}>Reject</button></div> : <div className="hod-candidate-reviewed">Reviewed and locked for this draft</div>}
           </article>;
@@ -2023,10 +1794,41 @@ async function handleConfirmImport() {
 )}
 
 {activePage === "results" && (
-  <section className="hod-module-card">
-    <h2>Election Results</h2>
-    {elections.filter((election) => election.status === "CLOSED").length === 0 ? <p>Results become available only after an election is closed.</p> : <p>{elections.filter((election) => election.status === "CLOSED").map((election) => <button key={election.id} type="button" onClick={() => loadResult(election.id)}>{election.title}</button>)}</p>}
-    {result && <div className="hod-student-table-wrapper"><h3>{result.election.title}</h3><p>Turnout: {result.participation_count} of {result.eligible_voters} ({result.turnout_percentage}%). {result.is_tie ? "Tie result." : result.winners.length ? `Winner: ${result.winners[0].name}.` : "No winner."}</p><table className="hod-student-table"><thead><tr><th>Symbol</th><th>Candidate</th><th>Votes</th></tr></thead><tbody>{result.candidates.map((candidate) => <tr key={candidate.id}><td>{candidate.symbol?.glyph || "◌"} {candidate.symbol?.label || "Pending"}</td><td>{candidate.name} ({candidate.usn})</td><td>{candidate.vote_count}</td></tr>)}</tbody></table></div>}
+  <section className="hod-results-module" aria-labelledby="hod-results-heading">
+    <header className="hod-results-hero">
+      <div><span>FINAL RESULTS</span><h2 id="hod-results-heading">Election results</h2><p>Review closed ballot outcomes and aggregate turnout. Individual ballot choices remain private.</p></div>
+      <div className="hod-results-hero-mark" aria-hidden="true">▥</div>
+    </header>
+    <section className="hod-results-picker" aria-label="Closed elections">
+      <div className="hod-results-picker__heading"><div><h3>Closed elections</h3><p>Select an election to view its final count.</p></div><span>{electionGroups.closed.length} available</span></div>
+      {electionsLoading ? <div className="hod-results-empty"><span aria-hidden="true">◌</span><p>Loading closed elections…</p></div> : electionGroups.closed.length === 0 ? <div className="hod-results-empty"><span aria-hidden="true">▥</span><h4>No final results yet</h4><p>Results become available here after an election is closed.</p></div> : <div className="hod-results-picker__list">{electionGroups.closed.map((election) => <button key={election.id} type="button" className={result?.election?.id === election.id ? "is-selected" : ""} onClick={() => loadResult(election.id)}><span className="hod-results-picker__type">{election.election_type}</span><strong>{election.title}</strong><small>Closed {formatElectionDate(election.closes_at)}</small><span className="hod-results-picker__view">View result →</span></button>)}</div>}
+    </section>
+    {result && (() => {
+      const totalVotes = Number(result.ballot_count) || 0;
+      const winnerIds = new Set((result.winners || []).map((candidate) => candidate.id));
+      return <section className="hod-final-result" aria-live="polite">
+        <header className="hod-final-result__header">
+          <div><div className="hod-final-result__labels"><span>{result.election.election_type || "Election"}</span><span className="hod-final-result__status">Final · closed</span></div><h3>{result.election.title}</h3><p>{result.election.description || "Final vote totals for this completed election."}</p><small>{result.election.branch || "UBDTCE"} · Closed {formatElectionDate(result.election.closes_at)}</small></div>
+          <div className={`hod-final-result__outcome ${result.is_tie ? "is-tie" : ""}`}><span aria-hidden="true">{result.is_tie ? "=" : "★"}</span><div><strong>{result.is_tie ? "Tie result" : result.winners?.length ? "Winner declared" : "No winner"}</strong><small>{result.is_tie ? "Top candidates received the same vote count." : result.winners?.length ? result.winners[0].name : "No eligible candidate total is available."}</small></div></div>
+        </header>
+        <div className="hod-result-summary">
+          <article><span>Turnout</span><strong>{result.turnout_percentage}%</strong><small>{result.participation_count} of {result.eligible_voters} eligible voters</small></article>
+          <article><span>Ballots counted</span><strong>{result.ballot_count}</strong><small>Final ballot total</small></article>
+          <article className={result.integrity_check ? "is-verified" : "is-attention"}><span>Count verification</span><strong>{result.integrity_check ? "Verified" : "Review required"}</strong><small>{result.integrity_check ? "Participation and ballot totals match" : "Participation and ballot totals differ"}</small></article>
+        </div>
+        {result.candidates.length === 0 ? <div className="hod-results-empty"><span aria-hidden="true">◌</span><h4>No approved candidates</h4><p>This closed election has no approved candidate records to display.</p></div> : <div className="hod-result-candidate-list">{result.candidates.map((candidate, index) => {
+          const voteShare = totalVotes ? Math.round((Number(candidate.vote_count || 0) / totalVotes) * 10000) / 100 : 0;
+          const isWinner = winnerIds.has(candidate.id);
+          const imageUrl = candidate.photo_url || candidate.photo || candidate.image_url;
+          return <article className={`hod-result-candidate ${isWinner ? "is-winner" : ""}`} key={candidate.id}>
+            <span className="hod-result-rank">{index + 1}</span>
+            <div className="hod-result-candidate__photo">{imageUrl ? <img src={imageUrl} alt="" /> : <span>{candidateInitials(candidate)}</span>}</div>
+            <div className="hod-result-candidate__main"><div className="hod-result-candidate__name"><div><h4>{candidate.name}</h4><p>USN · {candidate.usn}</p></div>{isWinner && <span className="hod-result-winner-badge">{result.is_tie ? "Tied lead" : "Winner"}</span>}</div><div className="hod-result-candidate__bar" aria-label={`${candidate.name}: ${voteShare}%`}><span style={{ width: `${voteShare}%` }} /></div><div className="hod-result-candidate__meta"><span className="hod-result-candidate__symbol" aria-label={`Election symbol: ${candidate.symbol?.label || "unassigned"}`} title={candidate.symbol?.label || "Election symbol"}>{candidate.symbol?.glyph || "◌"}</span>{candidate.manifesto && <span>{candidate.manifesto}</span>}</div></div>
+            <div className="hod-result-votes"><strong>{candidate.vote_count}</strong><span>vote{candidate.vote_count === 1 ? "" : "s"}</span><small>{voteShare}%</small></div>
+          </article>;
+        })}</div>}
+      </section>;
+    })()}
   </section>
 )}
           <footer className="hod-footer">

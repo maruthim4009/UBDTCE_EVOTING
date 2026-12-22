@@ -52,7 +52,7 @@ const roles = [
 ];
 
 const collegeElectionTypeOptions = [
-  { value: "PRESIDENT", label: "College President", candidateRule: "Candidates must be verified winners of completed CR elections." },
+  { value: "PRESIDENT", label: "College President", candidateRule: "Candidates must be verified winners of completed CR or FR elections." },
   { value: "JOINT_SECRETARY", label: "Joint Secretary", candidateRule: "Candidates must be verified winners of completed CR or FR elections." },
   { value: "CULTURAL", label: "Cultural President", candidateRule: "Candidates are active students in the selected branches and cohort." },
   { value: "SPORTS", label: "Sports President", candidateRule: "Candidates are active students in the selected branches and cohort." },
@@ -117,7 +117,6 @@ const [otpSentTo, setOtpSentTo] = useState("");
 const [emailOtpExpiresIn, setEmailOtpExpiresIn] = useState(0);
 const [emailResendIn, setEmailResendIn] = useState(0);
   const [principalSection, setPrincipalSection] = useState("overview");
-  const [dashboardTheme, setDashboardTheme] = useState("light");
   const [electionTitle, setElectionTitle] = useState("");
   const [collegeElectionType, setCollegeElectionType] = useState("PRESIDENT");
   const [collegePositionName, setCollegePositionName] = useState("");
@@ -1990,7 +1989,7 @@ const registeredBranchCount = dashboardBranches.length;
       { id: "branches", label: "Manage Branches", icon: "⌂" },
       { id: "hods", label: "HOD Management", icon: "♙" },
       { id: "elections", label: "Conduct Elections", icon: "◷" },
-      { id: "settings", label: "Settings & Security", icon: "⚙" },
+      { id: "settings", label: "Settings", icon: "⚙" },
     ];
 
     const activePage =
@@ -2001,15 +2000,11 @@ const registeredBranchCount = dashboardBranches.length;
       branches: "Register and maintain the college departments.",
       hods: "Register department heads and manage branch access.",
       elections: "Set up a college-wide election and choose eligible departments.",
-      settings: "Manage your dashboard preferences and account security.",
+      settings: "Manage your account preferences.",
     };
 
     return (
-     <div
-  className={`principal-app-shell ${
-    dashboardTheme === "dark" ? "theme-dark" : ""
-  }`}
->
+     <div className="principal-app-shell">
         <aside className="principal-sidebar">
           <div className="principal-brand">
             <span className="principal-brand-mark">U</span>
@@ -2922,133 +2917,15 @@ const registeredBranchCount = dashboardBranches.length;
         <span className="principal-settings-eyebrow">
           ACCOUNT PREFERENCES
         </span>
-        <h2>Settings &amp; Security</h2>
+        <h2>Settings</h2>
         <p>
-          Manage your dashboard appearance, email addresses and account
-          protection.
+          Manage your registered email addresses and passwords.
         </p>
       </div>
 
-      <div className="principal-settings-header-icon">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 3 19 6V11.5C19 16 16.1 19.3 12 21
-              7.9 19.3 5 16 5 11.5V6L12 3Z"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinejoin="round"
-          />
-          <path
-            d="m9 12 2 2 4-4"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </div>
     </div>
 
-    <div className="principal-settings-security-banner">
-      <span className="principal-settings-banner-icon">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect
-            x="5"
-            y="10"
-            width="14"
-            height="11"
-            rx="2"
-            stroke="currentColor"
-            strokeWidth="1.7"
-          />
-          <path
-            d="M8 10V7a4 4 0 0 1 8 0v3"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          />
-          <path
-            d="M12 14v3"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          />
-        </svg>
-      </span>
-      <div>
-        <strong>Principal account security</strong>
-        <p>
-          Keep your account details up to date and use verified email
-          addresses to protect access.
-        </p>
-      </div>
-      <span className="principal-settings-session-badge">
-        <i />
-        Session active
-      </span>
-    </div>
-
-    <div className="principal-settings-section-heading">
-      <div>
-        <h3>Appearance</h3>
-        <p>Customize the appearance of your administration dashboard.</p>
-      </div>
-    </div>
-
-    <div className="principal-settings-card">
-      <div className="principal-settings-card-icon appearance-icon">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle
-            cx="12"
-            cy="12"
-            r="4"
-            stroke="currentColor"
-            strokeWidth="1.7"
-          />
-          <path
-            d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42
-              m11.3 11.3 1.42 1.42M2 12h2m16 0h2
-              M4.93 19.07l1.42-1.42m11.3-11.3
-              1.42-1.42"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-
-      <div className="principal-settings-card-content">
-        <strong>Dashboard theme</strong>
-        <p>Choose a comfortable display for your workspace.</p>
-      </div>
-
-      <div className="principal-theme-options" aria-label="Dashboard theme">
-  <button
-    type="button"
-    className={`principal-theme-option ${
-      dashboardTheme === "light" ? "is-selected" : ""
-    }`}
-    onClick={() => setDashboardTheme("light")}
-    aria-pressed={dashboardTheme === "light"}
-  >
-    <span className="principal-theme-preview light-preview" />
-    Light
-  </button>
-
-  <button
-    type="button"
-    className={`principal-theme-option ${
-      dashboardTheme === "dark" ? "is-selected" : ""
-    }`}
-    onClick={() => setDashboardTheme("dark")}
-    aria-pressed={dashboardTheme === "dark"}
-  >
-    <span className="principal-theme-preview dark-preview" />
-    Dark
-  </button>
-</div>
-    </div>
-
+    <div className="principal-settings-section principal-email-settings">
     <div className="principal-settings-section-heading">
       <div>
         <h3>Email management</h3>
@@ -3303,10 +3180,13 @@ const registeredBranchCount = dashboardBranches.length;
     )}
   </div>
 </div>
+    </div>
+
+    <div className="principal-settings-section principal-password-settings">
     <div className="principal-settings-section-heading">
       <div>
-        <h3>Password &amp; account protection</h3>
-        <p>Keep your account access secure.</p>
+        <h3>Password management</h3>
+        <p>Update the password for each registered account email.</p>
       </div>
     </div>
 
@@ -3461,6 +3341,8 @@ const registeredBranchCount = dashboardBranches.length;
     </p>
   )}
 </div>
+
+    </div>
 
     <p className="principal-settings-footer">
       UBDTCE Secure E-Voting System

@@ -6724,3 +6724,692 @@ a:focus-visible {
     flex-direction: column;
   }
 }
+
+/* ================================================================
+   PRINCIPAL SETTINGS — CONSISTENT, THEME-AWARE CARD LAYOUT
+   This final, page-scoped layer intentionally wins over legacy rules
+   above without affecting the other Principal dashboard screens.
+   ================================================================ */
+.principal-app-shell .principal-settings-page {
+  --settings-canvas: #f5f8fc;
+  --settings-surface: #ffffff;
+  --settings-surface-muted: #f8fafc;
+  --settings-border: #dbe4ee;
+  --settings-text: #18324d;
+  --settings-muted: #64778c;
+  --settings-accent: #1d5d92;
+  --settings-accent-hover: #174b77;
+  --settings-accent-soft: #eaf3fb;
+  --settings-success: #167157;
+  --settings-danger: #aa3f45;
+  --settings-input: #ffffff;
+
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 auto;
+  padding: 8px 0 28px !important;
+  color: var(--settings-text) !important;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.principal-app-shell .principal-settings-header {
+  display: block;
+  margin: 0 !important;
+  padding: 0 0 14px !important;
+  background: transparent !important;
+  border-bottom: 1px solid var(--settings-border) !important;
+}
+
+.principal-app-shell .principal-settings-eyebrow {
+  margin-bottom: 8px;
+  color: var(--settings-accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.principal-app-shell .principal-settings-header h2,
+.principal-app-shell .principal-settings-section-heading h3 {
+  color: var(--settings-text) !important;
+}
+
+.principal-app-shell .principal-settings-header h2 {
+  margin: 0;
+  font-size: clamp(1.45rem, 2.2vw, 1.8rem);
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+.principal-app-shell .principal-settings-header > div:first-child > p,
+.principal-app-shell .principal-settings-section-heading p,
+.principal-app-shell .principal-settings-card-content > p {
+  color: var(--settings-muted) !important;
+}
+
+.principal-app-shell .principal-settings-header > div:first-child > p {
+  max-width: 620px;
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.principal-app-shell .principal-settings-header-icon {
+  display: grid;
+  flex: 0 0 54px;
+  width: 54px;
+  height: 54px;
+  place-items: center;
+  color: var(--settings-accent);
+  background: var(--settings-accent-soft);
+  border: 1px solid #c9dfef;
+  border-radius: 14px;
+}
+
+.principal-app-shell .principal-settings-header-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.principal-app-shell .principal-settings-security-banner {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 15px 17px;
+  color: var(--settings-text);
+  background: var(--settings-surface);
+  border: 1px solid var(--settings-border);
+  border-radius: 14px;
+}
+
+.principal-app-shell .principal-settings-banner-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  color: var(--settings-success);
+  background: #e9f6f0;
+  border: 1px solid #c8e5d7;
+  border-radius: 11px;
+}
+
+.principal-app-shell .principal-settings-banner-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+.principal-app-shell .principal-settings-security-banner strong {
+  display: block;
+  color: var(--settings-text);
+  font-size: 0.9rem;
+}
+
+.principal-app-shell .principal-settings-security-banner p {
+  margin: 3px 0 0;
+  color: var(--settings-muted) !important;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.principal-app-shell .principal-settings-session-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  color: var(--settings-success);
+  background: #effaf4;
+  border: 1px solid #cde9da;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.principal-app-shell .principal-settings-session-badge i,
+.principal-app-shell .principal-settings-email-policy i {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  background: currentColor;
+}
+
+.principal-app-shell .principal-settings-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.principal-app-shell .principal-settings-section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 !important;
+  padding: 0 2px;
+  border: 0 !important;
+}
+
+.principal-app-shell .principal-settings-section-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.principal-app-shell .principal-settings-section-heading p {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.principal-app-shell .principal-settings-limit {
+  padding: 6px 10px;
+  color: var(--settings-accent);
+  background: var(--settings-accent-soft);
+  border: 1px solid #c9dfef;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.principal-app-shell .principal-settings-card {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 18px 20px !important;
+  color: var(--settings-text) !important;
+  background: var(--settings-surface) !important;
+  border: 1px solid var(--settings-border) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 4px 14px rgba(24, 50, 77, 0.045) !important;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.principal-app-shell .principal-settings-card:hover {
+  border-color: #b7cee0 !important;
+  box-shadow: 0 7px 18px rgba(24, 50, 77, 0.07) !important;
+  transform: none;
+}
+
+.principal-app-shell .principal-settings-card-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 12px;
+}
+
+.principal-app-shell .principal-settings-card-icon svg {
+  width: 23px;
+  height: 23px;
+}
+
+.principal-app-shell .appearance-icon {
+  color: #986d20;
+  background: #fbf3df;
+  border-color: #edd9ac;
+}
+
+.principal-app-shell .email-icon {
+  color: var(--settings-accent);
+  background: var(--settings-accent-soft);
+  border-color: #c9dfef;
+}
+
+.principal-app-shell .password-icon {
+  color: #6c4ca0;
+  background: #f2edfb;
+  border-color: #ddd0f0;
+}
+
+.principal-app-shell .principal-settings-card-content {
+  min-width: 0;
+}
+
+.principal-app-shell .principal-settings-card-content > strong {
+  display: block;
+  color: var(--settings-text) !important;
+  font-size: 0.98rem;
+  font-weight: 750;
+  line-height: 1.4;
+}
+
+.principal-app-shell .principal-settings-card-content > p {
+  margin: 5px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
+.principal-app-shell .principal-theme-options {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: var(--settings-surface-muted);
+  border: 1px solid var(--settings-border);
+  border-radius: 11px;
+}
+
+.principal-app-shell .principal-theme-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 12px;
+  color: var(--settings-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.principal-app-shell .principal-theme-option:hover {
+  color: var(--settings-text);
+  background: color-mix(in srgb, var(--settings-accent-soft) 65%, transparent);
+}
+
+.principal-app-shell .principal-theme-option.is-selected {
+  color: var(--settings-accent);
+  background: var(--settings-surface) !important;
+  border-color: #c2d7e7;
+  box-shadow: 0 1px 3px rgba(24, 50, 77, 0.08);
+}
+
+.principal-app-shell .principal-theme-preview {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+}
+
+.principal-app-shell .principal-settings-email-card,
+.principal-app-shell .principal-password-card {
+  align-items: start !important;
+}
+
+.principal-app-shell .principal-settings-email-card .principal-settings-card-content {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+}
+
+.principal-app-shell .principal-settings-email-policy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.principal-app-shell .principal-settings-email-policy span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--settings-success);
+  font-size: 0.77rem;
+  font-weight: 650;
+}
+
+.principal-app-shell .principal-email-saved-list {
+  gap: 10px;
+  margin: 0;
+}
+
+.principal-app-shell .principal-email-saved-item {
+  grid-template-columns: minmax(118px, 0.55fr) minmax(0, 1.35fr) auto;
+  gap: 14px;
+  padding: 13px 14px;
+  color: var(--settings-text);
+  background: var(--settings-surface-muted);
+  border: 1px solid var(--settings-border);
+  border-radius: 11px;
+}
+
+.principal-app-shell .principal-email-label,
+.principal-app-shell .principal-email-hint,
+.principal-app-shell .principal-otp-timer-label {
+  color: var(--settings-muted) !important;
+}
+
+.principal-app-shell .principal-email-saved-item strong {
+  color: var(--settings-text) !important;
+  font-size: 0.85rem;
+}
+
+.principal-app-shell .principal-email-row-actions {
+  gap: 8px;
+}
+
+.principal-app-shell .principal-email-verified {
+  color: var(--settings-success);
+  background: #eaf7f0;
+  border-color: #c7e7d7;
+}
+
+.principal-app-shell .principal-settings-email-form {
+  gap: 10px 12px;
+  margin: 0;
+  padding: 12px;
+  background: var(--settings-surface-muted);
+  border: 1px solid var(--settings-border);
+  border-radius: 12px;
+}
+
+.principal-app-shell .principal-settings-email-form label {
+  color: var(--settings-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.principal-app-shell .principal-settings-email-form > p {
+  color: var(--settings-muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.principal-app-shell .principal-settings-email-form input {
+  min-height: 42px;
+  color: var(--settings-text) !important;
+  background: var(--settings-input) !important;
+  border: 1px solid #bfcede !important;
+  border-radius: 9px !important;
+  font-size: 0.88rem;
+}
+
+.principal-app-shell .principal-settings-email-form input::placeholder {
+  color: #8798ab;
+}
+
+.principal-app-shell .principal-settings-email-form input:focus {
+  border-color: var(--settings-accent) !important;
+  box-shadow: 0 0 0 3px rgba(29, 93, 146, 0.14) !important;
+}
+
+.principal-app-shell .principal-settings-page .principal-primary-button {
+  min-height: 42px;
+  color: #ffffff !important;
+  background: var(--settings-accent) !important;
+  border-color: var(--settings-accent) !important;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.principal-app-shell .principal-settings-page .principal-primary-button:hover:not(:disabled) {
+  background: var(--settings-accent-hover) !important;
+  border-color: var(--settings-accent-hover) !important;
+}
+
+.principal-app-shell .principal-settings-page .principal-primary-button:disabled {
+  color: #eaf1f7 !important;
+  background: #8ca8c1 !important;
+  border-color: #8ca8c1 !important;
+}
+
+.principal-app-shell .principal-settings-page .principal-email-delete-button {
+  color: var(--settings-danger);
+  background: #fff5f5;
+  border-color: #edc9cc;
+  border-radius: 8px;
+}
+
+.principal-app-shell .principal-settings-page .principal-email-delete-button:hover:not(:disabled) {
+  color: #ffffff;
+  background: var(--settings-danger);
+  border-color: var(--settings-danger);
+}
+
+.principal-app-shell .principal-otp-countdowns {
+  gap: 10px;
+  margin: 0;
+}
+
+.principal-app-shell .principal-otp-countdowns p {
+  padding: 12px;
+  background: var(--settings-surface);
+  border-color: var(--settings-border);
+  border-radius: 10px;
+}
+
+.principal-app-shell .principal-otp-countdowns strong {
+  color: var(--settings-text);
+  font-size: 1.1rem;
+}
+
+.principal-app-shell .principal-password-management {
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 12px;
+}
+
+.principal-app-shell .principal-password-card .principal-settings-card-content {
+  width: 100%;
+}
+
+.principal-app-shell .principal-password-card .principal-password-form {
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.principal-app-shell .principal-password-card .principal-password-form button {
+  margin-top: 4px;
+}
+
+.principal-app-shell .principal-settings-page .principal-feedback {
+  margin: 0;
+  color: var(--settings-success);
+  background: #edf9f2;
+  border-color: #cce9da;
+  border-radius: 10px;
+  font-size: 0.8rem;
+}
+
+.principal-app-shell .principal-settings-footer {
+  margin: 0;
+  padding-top: 4px;
+  color: var(--settings-muted);
+  font-size: 0.75rem;
+}
+
+.principal-app-shell .principal-settings-page button:focus-visible,
+.principal-app-shell .principal-settings-page input:focus-visible {
+  outline: 3px solid rgba(29, 93, 146, 0.22);
+  outline-offset: 2px;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page {
+  --settings-canvas: #111c2b;
+  --settings-surface: #18263a;
+  --settings-surface-muted: #142134;
+  --settings-border: #344962;
+  --settings-text: #edf4fb;
+  --settings-muted: #afbed0;
+  --settings-accent: #7db7e5;
+  --settings-accent-hover: #a6d2f2;
+  --settings-accent-soft: #1d3852;
+  --settings-success: #71c9a4;
+  --settings-danger: #f29a9d;
+  --settings-input: #101b2b;
+
+  border-color: var(--settings-border);
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-card {
+  color: var(--settings-text) !important;
+  background: var(--settings-surface) !important;
+  border-color: var(--settings-border) !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18) !important;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-card:hover {
+  border-color: #53708e !important;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-header-icon,
+.principal-app-shell.theme-dark .principal-settings-page .email-icon {
+  border-color: #365977;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .appearance-icon {
+  color: #e9c576;
+  background: #3a3020;
+  border-color: #625133;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .password-icon {
+  color: #c7aff0;
+  background: #2d2541;
+  border-color: #4d416d;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-banner-icon,
+.principal-app-shell.theme-dark .principal-settings-page .principal-email-verified {
+  background: #16372f;
+  border-color: #2d6454;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-session-badge {
+  background: #173a30;
+  border-color: #2d6857;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-limit,
+.principal-app-shell.theme-dark .principal-settings-page .principal-theme-option.is-selected {
+  border-color: #426886;
+  background: #1b3046 !important;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-theme-options,
+.principal-app-shell.theme-dark .principal-settings-page .principal-email-saved-item,
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-email-form,
+.principal-app-shell.theme-dark .principal-settings-page .principal-otp-countdowns p {
+  background: var(--settings-surface-muted);
+  border-color: var(--settings-border);
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-email-form input {
+  border-color: #46617b !important;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-settings-email-form input::placeholder {
+  color: #8296ad;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-email-delete-button {
+  color: #ffc1c3;
+  background: #44262c;
+  border-color: #75434c;
+}
+
+.principal-app-shell.theme-dark .principal-settings-page .principal-feedback {
+  color: #9ce1bf;
+  background: #15392d;
+  border-color: #2d6c55;
+}
+
+@media (max-width: 860px) {
+  .principal-app-shell .principal-settings-page {
+    gap: 20px;
+  }
+
+  .principal-app-shell .principal-settings-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .principal-app-shell .principal-theme-options {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 620px) {
+  .principal-app-shell .principal-settings-page {
+    gap: 18px;
+    padding: 16px !important;
+    border-radius: 14px;
+  }
+
+  .principal-app-shell .principal-settings-header {
+    align-items: flex-start;
+    padding-bottom: 18px !important;
+  }
+
+  .principal-app-shell .principal-settings-header-icon {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+
+  .principal-app-shell .principal-settings-security-banner {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    padding: 14px;
+  }
+
+  .principal-app-shell .principal-settings-session-badge {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .principal-app-shell .principal-settings-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .principal-app-shell .principal-settings-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 17px !important;
+    border-radius: 14px !important;
+  }
+
+  .principal-app-shell .principal-theme-options {
+    width: 100%;
+  }
+
+  .principal-app-shell .principal-theme-option {
+    width: 100%;
+  }
+
+  .principal-app-shell .principal-email-saved-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .principal-app-shell .principal-email-row-actions,
+  .principal-app-shell .principal-email-verified {
+    justify-self: start;
+  }
+
+  .principal-app-shell .principal-settings-email-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .principal-app-shell .principal-settings-email-form label,
+  .principal-app-shell .principal-settings-email-form input,
+  .principal-app-shell .principal-settings-email-form button,
+  .principal-app-shell .principal-settings-email-form > p {
+    grid-column: 1;
+  }
+
+  .principal-app-shell .principal-settings-email-form button,
+  .principal-app-shell .principal-password-card .principal-password-form button {
+    width: 100%;
+  }
+
+  .principal-app-shell .principal-otp-countdowns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
