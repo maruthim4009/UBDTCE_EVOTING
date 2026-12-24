@@ -4816,18 +4816,61 @@ def start_principal_election(election_id):
                         "message": "At least two approved candidates are required to start the election.",
                     }), 409
                 cur.execute("""
+                    WITH source_totals AS (
+                        SELECT source.id AS candidate_id,
+                               source.election_id,
+                               source.symbol_key,
+                               source_student.branch_id,
+                               COUNT(ballot.id)::integer AS vote_count
+                        FROM candidates source
+                        JOIN elections source_election
+                          ON source_election.id = source.election_id
+                        JOIN students source_student
+                          ON source_student.id = source.student_id
+                        LEFT JOIN ballots ballot
+                          ON ballot.election_id = source.election_id
+                         AND ballot.candidate_id = source.id
+                        WHERE source_election.election_type IN ('CR', 'FR')
+                          AND source_election.branch_id IS NOT NULL
+                          AND source_election.status = 'CLOSED'
+                          AND source.is_approved = TRUE
+                          AND source.review_status = 'APPROVED'
+                        GROUP BY source.id, source.election_id, source.symbol_key,
+                                 source_student.branch_id
+                    ), official_sources AS (
+                        SELECT totals.*
+                        FROM source_totals totals
+                        WHERE totals.vote_count = (
+                            SELECT MAX(peer.vote_count)
+                            FROM source_totals peer
+                            WHERE peer.election_id = totals.election_id
+                        )
+                    )
                     SELECT COUNT(*)
-                    FROM candidates c
+                    FROM candidates college_candidate
                     LEFT JOIN college_election_representative_selections selection
-                      ON selection.election_id = c.election_id
-                     AND selection.student_id = c.student_id
-                    WHERE c.election_id = %s
-                      AND selection.id IS NULL;
-                """, (election_id,))
+                      ON selection.election_id = college_candidate.election_id
+                     AND selection.student_id = college_candidate.student_id
+                    LEFT JOIN official_sources source
+                      ON source.candidate_id = selection.source_candidate_id
+                     AND source.election_id = selection.source_election_id
+                    LEFT JOIN election_eligible_branches eligible_branch
+                      ON eligible_branch.election_id = %s
+                     AND eligible_branch.branch_id = source.branch_id
+                    WHERE college_candidate.election_id = %s
+                      AND (
+                          selection.id IS NULL
+                          OR source.candidate_id IS NULL
+                          OR eligible_branch.branch_id IS NULL
+                          OR college_candidate.symbol_key IS NOT NULL
+                          OR college_candidate.preserved_symbol_key
+                             IS DISTINCT FROM source.symbol_key
+                      );
+                """, (election_id, election_id))
                 if cur.fetchone()[0]:
                     return jsonify({
                         "status": "error",
-                        "message": "Every college candidate must come from the saved Step 2 representative selection.",
+                        "message": "Every candidate must still match a saved official CR/FR winner and the recorded source symbol.",
                     }), 409
                 cur.execute("""
                     WITH start_time AS (SELECT clock_timestamp() AS started_at)

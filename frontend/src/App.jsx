@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import HODDashboard from "./HODDashboard";
 import StudentDashboard from "./StudentDashboard";
+import PasswordField from "./PasswordField";
 import "./App.css";
 
 const API_BASE = (
@@ -290,9 +291,7 @@ const isRecoveryPath = recoveryPaths.includes(currentPath);
         setBranches(data.branches);
       } catch (error) {
         if (error.name !== "AbortError") {
-          setBranchError(
-            "Unable to load departments. Check that the Flask backend is running."
-          );
+          setBranchError("Unable to load departments. Please try again.");
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -1050,7 +1049,7 @@ useEffect(() => {
   useEffect(() => {
     if (
       currentUser?.role !== "PRINCIPAL" ||
-      !["elections", "student-selection", "election-results"].includes(principalSection)
+    !["elections", "student-selection", "ballot-conduct", "election-results"].includes(principalSection)
     ) {
       return;
     }
@@ -1278,6 +1277,12 @@ useEffect(() => {
     setPrincipalSection("student-selection");
     setPrincipalResult(null);
     await loadPrincipalRepresentatives(electionId);
+  };
+
+  const openBallotConduct = async (electionId) => {
+    setPrincipalSection("ballot-conduct");
+    setPrincipalResult(null);
+    await loadPrincipalCandidates(electionId);
   };
 
   const saveRepresentativeSelection = async () => {
@@ -1847,10 +1852,9 @@ const handleStudentActivation = async (event) => {
           Create Password
         </label>
 
-        <input
+        <PasswordField
           id="student-new-password"
           name="new_password"
-          type="password"
           autoComplete="new-password"
           placeholder="Enter your new password"
           minLength={12}
@@ -1866,10 +1870,9 @@ const handleStudentActivation = async (event) => {
           Confirm Password
         </label>
 
-        <input
+        <PasswordField
           id="student-confirm-password"
           name="confirm_password"
-          type="password"
           autoComplete="new-password"
           placeholder="Re-enter your password"
           minLength={12}
@@ -2009,10 +2012,9 @@ const handleStudentActivation = async (event) => {
 
               <form className="login-form" onSubmit={handleResetPassword}>
                 <label htmlFor="new-password">New password</label>
-                <input
+                <PasswordField
                   id="new-password"
                   name="new_password"
-                  type="password"
                   autoComplete="new-password"
                   placeholder="Enter your new password"
                   minLength={12}
@@ -2022,10 +2024,9 @@ const handleStudentActivation = async (event) => {
                 />
 
                 <label htmlFor="confirm-password">Confirm new password</label>
-                <input
+                <PasswordField
                   id="confirm-password"
                   name="confirm_password"
-                  type="password"
                   autoComplete="new-password"
                   placeholder="Enter the password again"
                   minLength={12}
@@ -2096,8 +2097,9 @@ const registeredBranchCount = dashboardBranches.length;
       { id: "overview", label: "Overview", icon: "▦" },
       { id: "branches", label: "Manage Branches", icon: "⌂" },
       { id: "hods", label: "HOD Management", icon: "♙" },
-      { id: "elections", label: "Conduct Elections", icon: "◷" },
+      { id: "elections", label: "Conduct Election · Draft", icon: "◷" },
       { id: "student-selection", label: "Student Selection", icon: "♧" },
+      { id: "ballot-conduct", label: "Conduct Election · Ballot", icon: "✓" },
       { id: "election-results", label: "Election Results", icon: "▥" },
       { id: "settings", label: "Settings", icon: "⚙" },
     ];
@@ -2109,9 +2111,10 @@ const registeredBranchCount = dashboardBranches.length;
       overview: "A clear summary of college branches, students and elections.",
       branches: "Register and maintain the college departments.",
       hods: "Register department heads and manage branch access.",
-      elections: "Create a draft, then assign selected representatives to the next-level ballot.",
-      "student-selection": "Select official CR and FR winners for a specific draft election.",
-      "election-results": "Review official results from closed college-wide elections.",
+      elections: "Step 1 · Create a college election draft.",
+      "student-selection": "Step 2 · Select official CR and FR winners.",
+      "ballot-conduct": "Step 3 · Assign candidates and conduct voting.",
+      "election-results": "Step 4 · Review official election outcomes.",
       settings: "Manage your account preferences.",
     };
 
@@ -2650,19 +2653,21 @@ const registeredBranchCount = dashboardBranches.length;
                 </div>
               )}
 
-              {principalSection === "elections" && (
+              {["elections", "ballot-conduct"].includes(principalSection) && (
                 <div className="principal-election-page">
                   <ol className="principal-workflow-progress" aria-label="College election workflow">
-                    <li className="is-current"><span>1</span><div><strong>Conduct Election</strong><small>Create draft</small></div></li>
+                    <li className={principalSection === "elections" ? "is-current" : ""}><span>1</span><div><strong>Conduct Election</strong><small>Create draft</small></div></li>
                     <li><span>2</span><div><strong>Student Selection</strong><small>Choose CR/FR winners</small></div></li>
-                    <li><span>3</span><div><strong>Conduct Election</strong><small>Assign and publish</small></div></li>
+                    <li className={principalSection === "ballot-conduct" ? "is-current" : ""}><span>3</span><div><strong>Conduct Election</strong><small>Assign and publish</small></div></li>
                     <li><span>4</span><div><strong>Election Results</strong><small>Official outcomes</small></div></li>
                   </ol>
+                  {principalSection === "elections" && (
+                    <>
                   <section className="principal-panel principal-election-panel">
                     <div className="principal-election-panel-heading">
                       <span className="principal-section-kicker">STEP 1 · CONDUCT ELECTION</span>
                       <h2>Create election draft</h2>
-                      <p>Set the position, voter cohort, participating departments and voting duration.</p>
+                      <p>Create a draft with the required election details.</p>
                     </div>
 
                     <form className="principal-election-form" onSubmit={handleCreateElection}>
@@ -2824,19 +2829,49 @@ const registeredBranchCount = dashboardBranches.length;
                       )}
 
                       <div className="principal-election-form-footer">
-                        <p>Voting duration: <strong>{Number(electionDuration) < 60 ? `${electionDuration} minutes` : Number(electionDuration) === 1440 ? "24 hours" : Number(electionDuration) % 60 === 0 ? `${Number(electionDuration) / 60} hours` : `${electionDuration} minutes`}</strong>. Voters are restricted to active students in the selected branches{presidentAdmissionYear && presidentAcademicYear && presidentSemester ? ` in admission year ${presidentAdmissionYear}, academic year ${presidentAcademicYear}, semester ${presidentSemester}` : ""}. {collegeElectionTypeOptions.find((option) => option.value === collegeElectionType)?.candidateRule}</p>
+                        <p>Draft status · <strong>{Number(electionDuration) < 60 ? `${electionDuration} minutes` : Number(electionDuration) === 1440 ? "24 hours" : Number(electionDuration) % 60 === 0 ? `${Number(electionDuration) / 60} hours` : `${electionDuration} minutes`}</strong> · {selectedElectionBranches.length} department(s)</p>
                         <button
                           type="submit"
                           className="principal-primary-button"
                           disabled={electionLoading || !activeElectionBranches.length || !selectedElectionBranches.length}
                         >
-                          {electionLoading ? "Creating election…" : "Create election"}
+                          {electionLoading ? "Creating draft…" : "Create draft"}
                           <span aria-hidden="true">→</span>
                         </button>
                       </div>
                     </form>
                   </section>
 
+                  <section className="principal-panel principal-draft-list-panel">
+                    <div className="principal-election-panel-heading">
+                      <div>
+                        <span className="principal-section-kicker">SAVED DRAFTS</span>
+                        <h2>Continue a draft</h2>
+                      </div>
+                    </div>
+                    {principalElectionsLoading ? <p className="principal-selection-empty">Loading drafts…</p> : principalElections.filter((election) => election.status === "DRAFT").length === 0 ? (
+                      <p className="principal-selection-empty">No draft elections saved.</p>
+                    ) : (
+                      <div className="principal-draft-list">
+                        {principalElections.filter((election) => election.status === "DRAFT").map((election) => (
+                          <article className="principal-draft-row" key={election.id}>
+                            <div>
+                              <strong>{election.position_label || election.title}</strong>
+                              <span>{election.title} · {election.eligible_voters} eligible voters · {election.approved_candidate_count} approved</span>
+                            </div>
+                            <div className="principal-row-actions">
+                              <button type="button" onClick={() => void openRepresentativeSelection(election.id)}>Step 2: Select students</button>
+                              <button type="button" className="principal-secondary-button" onClick={() => void openBallotConduct(election.id)}>Step 3: Conduct election</button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                    </>
+                  )}
+
+                  {principalSection === "ballot-conduct" && (
                   <section className="principal-panel principal-election-management-panel">
                     <div className="principal-election-panel-heading">
                       <div>
@@ -2873,7 +2908,7 @@ const registeredBranchCount = dashboardBranches.length;
                                   Step 2 selection
                                 </button>
                               )}
-                              <button type="button" onClick={() => loadPrincipalCandidates(election.id)}>
+                              <button type="button" onClick={() => void loadPrincipalCandidates(election.id)}>
                                 {election.status === "DRAFT" ? "Step 3 candidates" : "Review candidates"}
                               </button>
                               {election.status === "DRAFT" && (
@@ -2882,7 +2917,7 @@ const registeredBranchCount = dashboardBranches.length;
                                   className="principal-primary-button"
                                   onClick={() => changePrincipalElectionStatus(election.id, "start")}
                                 >
-                                  Start voting
+                                  Publish & start voting
                                 </button>
                               )}
                               {election.status === "OPEN" && (
@@ -2895,7 +2930,10 @@ const registeredBranchCount = dashboardBranches.length;
                                 </button>
                               )}
                               {election.status === "CLOSED" && (
-                                <button type="button" onClick={() => loadPrincipalResult(election.id)}>
+                                <button type="button" onClick={() => {
+                                  setPrincipalSection("election-results");
+                                  void loadPrincipalResult(election.id);
+                                }}>
                                   View results
                                 </button>
                               )}
@@ -3014,6 +3052,7 @@ const registeredBranchCount = dashboardBranches.length;
                       </div>
                     )}
                   </section>
+                  )}
                 </div>
               )}
 
@@ -3088,9 +3127,9 @@ const registeredBranchCount = dashboardBranches.length;
                           })}
                         </div>
                         <div className="principal-selection-footer">
-                          <p>Selections are saved to this draft and can be changed until the next-level election is published.</p>
+                          <p>Selections remain editable while this election is a draft.</p>
                           <div>
-                            <button type="button" className="principal-secondary-button" onClick={() => { setPrincipalSection("elections"); void loadPrincipalCandidates(representativesElectionId); }}>Continue to Step 3</button>
+                            <button type="button" className="principal-secondary-button" onClick={() => void openBallotConduct(representativesElectionId)}>Continue to Step 3</button>
                             <button type="button" className="principal-primary-button" disabled={representativesSaving} onClick={() => void saveRepresentativeSelection()}>{representativesSaving ? "Saving…" : "Save selection"}</button>
                           </div>
                         </div>
@@ -3375,9 +3414,8 @@ const registeredBranchCount = dashboardBranches.length;
             <label htmlFor="principal-email-password">
   Password for this email
 </label>
-<input
+<PasswordField
   id="principal-email-password"
-  type="password"
   autoComplete="new-password"
   placeholder="Create a password (minimum 12 characters)"
   value={emailPassword}
@@ -3389,9 +3427,8 @@ const registeredBranchCount = dashboardBranches.length;
 <label htmlFor="principal-confirm-email-password">
   Confirm password
 </label>
-<input
+<PasswordField
   id="principal-confirm-email-password"
-  type="password"
   autoComplete="new-password"
   placeholder="Re-enter the new password"
   value={confirmEmailPassword}
@@ -3500,9 +3537,8 @@ const registeredBranchCount = dashboardBranches.length;
                 Current password
               </label>
 
-              <input
+              <PasswordField
                 id={`current-password-${index}`}
-                type="password"
                 autoComplete="current-password"
                 value={form.current_password || ""}
                 onChange={(event) =>
@@ -3519,9 +3555,8 @@ const registeredBranchCount = dashboardBranches.length;
                 New password
               </label>
 
-              <input
+              <PasswordField
                 id={`new-password-${index}`}
-                type="password"
                 autoComplete="new-password"
                 minLength={12}
                 placeholder="At least 12 characters"
@@ -3540,9 +3575,8 @@ const registeredBranchCount = dashboardBranches.length;
                 Confirm new password
               </label>
 
-              <input
+              <PasswordField
                 id={`confirm-password-${index}`}
-                type="password"
                 autoComplete="new-password"
                 minLength={12}
                 value={form.confirm_password || ""}
@@ -3741,10 +3775,7 @@ return (
               </h2>
             </div>
 
-            <p className="section-intro">
-              College statistics and department registration counts are
-              retrieved from PostgreSQL through the Flask API.
-            </p>
+            <p className="section-intro">College statistics and department registration counts.</p>
           </div>
 
           <div className="strength-summary">
@@ -3780,9 +3811,7 @@ return (
                     ? "—"
                     : branches.length}
               </strong>
-              <span className="summary-caption">
-                Loaded from PostgreSQL
-              </span>
+              <span className="summary-caption">Registered departments</span>
             </article>
 
             <article className="summary-card">
@@ -3843,21 +3872,9 @@ return (
                 <h3>Student strength by department</h3>
               </div>
 
-              <span className="chart-badge">
-                <span className="status-dot" />
-                {statsLoading || branchLoading
-                  ? "Loading statistics"
-                  : statsError || branchError
-                    ? "Connection issue"
-                    : "Live database data"}
-              </span>
             </div>
 
-            <p className="chart-description">
-              Student totals are retrieved from the database for each
-              active department. Bars scale relative to the department
-              with the highest student count.
-            </p>
+            <p className="chart-description">Registered students by active department.</p>
 
             {(statsLoading || branchLoading) && (
               <p role="status">Loading college statistics…</p>
@@ -3927,9 +3944,7 @@ return (
                 Registered students
               </span>
               <span>
-                {statsError
-                  ? "Counts unavailable"
-                  : "Counts from PostgreSQL"}
+                {statsError ? "Counts unavailable" : "Current records"}
               </span>
             </div>
           </div>
@@ -3952,10 +3967,7 @@ return (
               </h2>
             </div>
 
-            <p className="section-intro">
-              Active department records are loaded directly from the
-              college database.
-            </p>
+            <p className="section-intro">Active academic departments.</p>
           </div>
 
           {branchLoading && (
@@ -4064,10 +4076,7 @@ return (
               </h2>
             </div>
 
-            <p className="section-intro">
-              Select a role to open its portal. Administrator login is
-              connected to the Flask API.
-            </p>
+            <p className="section-intro">Select a portal to continue.</p>
           </div>
 
           <div className="portal-grid">
@@ -4176,9 +4185,8 @@ return (
 )}
 
                 <label htmlFor="login-password">Password</label>
-                <input
+                <PasswordField
                   id="login-password"
-                  type="password"
                   autoComplete="current-password"
                   placeholder="Enter your password"
                   value={loginPassword}
@@ -4342,10 +4350,9 @@ return (
               >
                 <label htmlFor="new-password">New password</label>
 
-                <input
+                <PasswordField
                   id="new-password"
                   name="new_password"
-                  type="password"
                   autoComplete="new-password"
                   placeholder="Enter your new password"
                   minLength={12}
@@ -4360,10 +4367,9 @@ return (
                   Confirm new password
                 </label>
 
-                <input
+                <PasswordField
                   id="confirm-password"
                   name="confirm_password"
-                  type="password"
                   autoComplete="new-password"
                   placeholder="Enter the password again"
                   minLength={12}
@@ -4428,26 +4434,6 @@ return (
             </div>
           )}
 
-          {selectedRole === "student" && (
-            <div className="portal-notice">
-              <span className="notice-icon">i</span>
-              <p>
-                <strong>Student Portal:</strong> Student OTP login is not
-                available yet. Select Principal or HOD to access the
-                administrator login form.
-              </p>
-            </div>
-          )}
-
-          <div className="portal-notice">
-            <span className="notice-icon">i</span>
-            <p>
-              <strong>Portal status:</strong> Department and student
-              statistics are loaded from PostgreSQL. Student OTP
-              verification, voting, and election management require their
-              respective backend workflows.
-            </p>
-          </div>
         </section>
 
         <section className="closing-banner">

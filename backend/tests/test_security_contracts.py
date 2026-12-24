@@ -37,6 +37,7 @@ from app import (
     valid_admission_year,
     valid_email_address,
     create_principal_election,
+    start_principal_election,
     create_hod_election,
     cast_student_vote,
     import_hod_students_bulk,
@@ -357,20 +358,22 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertEqual(
             COLLEGE_ELECTION_POLICIES["JOINT_SECRETARY"]["winner_types"], ("CR", "FR")
         )
+        self.assertEqual(
+            COLLEGE_ELECTION_POLICIES["CULTURAL"]["winner_types"], ("CR", "FR")
+        )
         self.assertNotIn(
             "CUSTOM", COLLEGE_ELECTION_POLICIES["PRESIDENT"]["winner_types"]
         )
         self.assertNotIn(
             "CUSTOM", COLLEGE_ELECTION_POLICIES["JOINT_SECRETARY"]["winner_types"]
         )
-        self.assertEqual(
-            COLLEGE_ELECTION_POLICIES["CULTURAL"]["winner_types"], ()
-        )
         source = inspect.getsource(_principal_eligible_candidates)
-        self.assertIn("cardinality(%s::text[]) = 0", source)
-        self.assertIn("branch_election.election_type = ANY(%s::text[])", source)
-        self.assertIn("branch_election.status = 'CLOSED'", source)
-        self.assertIn("elected.symbol_key", source)
+        self.assertIn("source_election.election_type = ANY(%s::text[])", source)
+        self.assertIn("source_election.status = 'CLOSED'", source)
+        self.assertIn("c.symbol_key", source)
+        start_source = inspect.getsource(start_principal_election)
+        self.assertIn("official_sources", start_source)
+        self.assertIn("preserved_symbol_key", start_source)
 
     def test_vote_transaction_rechecks_state_and_audits_without_voter_identity(self):
         source = inspect.getsource(cast_student_vote)
@@ -436,6 +439,7 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
                 "008_academic_year_index_repair",
                 "009_custom_branch_elections",
                 "010_custom_branch_election_cohort",
+                "011_college_election_workflow",
             ],
         )
         self.assertEqual(list(pending_migrations({})), list(MIGRATIONS))
@@ -458,6 +462,20 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertIn("position_name VARCHAR(120)", schema)
         self.assertIn("'JOINT_SECRETARY'", schema)
         self.assertIn("ADD COLUMN IF NOT EXISTS position_name", migration)
+
+    def test_password_fields_use_the_shared_accessible_visibility_control(self):
+        root = Path(__file__).resolve().parents[2]
+        app_source = (root / "frontend" / "src" / "App.jsx").read_text(
+            encoding="utf-8"
+        )
+        password_field = (root / "frontend" / "src" / "PasswordField.jsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('type="password"', app_source)
+        self.assertEqual(app_source.count("<PasswordField"), 12)
+        self.assertIn('type="button"', password_field)
+        self.assertIn('aria-label={label}', password_field)
+        self.assertIn('isVisible ? "text" : "password"', password_field)
 
     def test_schema_and_migration_support_branch_custom_elections(self):
         schema = (Path(__file__).resolve().parents[1] / "schema.sql").read_text(
