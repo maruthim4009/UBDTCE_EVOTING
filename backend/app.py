@@ -4198,6 +4198,8 @@ def _principal_college_election(cur, election_id, lock=False):
                 WHERE c.election_id = e.id
                   AND c.is_approved = TRUE
                   AND c.review_status = 'APPROVED') AS approved_candidate_count,
+               (SELECT COUNT(*) FROM college_election_representative_selections selection
+                WHERE selection.election_id = e.id) AS selected_representative_count,
                e.position_name
         FROM elections e
         WHERE e.id = %s
@@ -4226,8 +4228,9 @@ def _principal_college_election_payload(row):
         "participation_count": row[12],
         "candidate_count": row[13],
         "approved_candidate_count": row[14],
-        "position_name": row[15],
-        "position_label": row[15] or policy["label"],
+        "selected_representative_count": row[15],
+        "position_name": row[16],
+        "position_label": row[16] or policy["label"],
         "candidate_eligibility": policy["eligibility"],
         "candidate_eligibility_label": policy["eligibility_label"],
     }
@@ -4276,6 +4279,8 @@ def list_principal_elections():
                             WHERE c.election_id = e.id
                               AND c.is_approved = TRUE
                               AND c.review_status = 'APPROVED'),
+                           (SELECT COUNT(*) FROM college_election_representative_selections selection
+                            WHERE selection.election_id = e.id),
                            e.position_name
                     FROM elections e
                     WHERE e.branch_id IS NULL
@@ -4358,65 +4363,87 @@ def list_principal_election_candidates(election_id):
 def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
     """Return the official CR/FR winners available for Principal selection.
 
-    This query intentionally derives winners from the protected aggregate
-    ballot data.  It never trusts a student flag, a client-side result, or a
-    mere candidate registration.  Tied winners are all returned.
+    The primary source is the persisted declaration written when the HOD
+    election closes, rather than a client flag or mere candidate registration.
+    For a historic closed election that predates those declarations, a
+    read-only aggregate fallback preserves the same official-winner rule
+    without changing any existing database record. Tied winners remain
+    eligible in both paths.
     """
     policy = COLLEGE_ELECTION_POLICIES[election_type]
     winner_types = list(policy["winner_types"])
     cur.execute("""
-        WITH candidate_totals AS (
-            SELECT c.id AS source_candidate_id,
-                   c.election_id AS source_election_id,
-                   c.student_id,
-                   c.symbol_key,
+        WITH declared_winners AS (
+            SELECT official_winner.candidate_id AS source_candidate_id,
+                   official_winner.election_id AS source_election_id,
+                   official_winner.vote_count
+            FROM election_official_winners official_winner
+            WHERE official_winner.winner_status IN ('WINNER', 'TIED')
+        ), legacy_candidate_totals AS (
+            SELECT source.id AS source_candidate_id,
+                   source.election_id AS source_election_id,
                    COUNT(ballot.id)::integer AS vote_count
-            FROM candidates c
-            JOIN elections source_election ON source_election.id = c.election_id
+            FROM candidates source
+            JOIN elections source_election ON source_election.id = source.election_id
             LEFT JOIN ballots ballot
-              ON ballot.election_id = c.election_id
-             AND ballot.candidate_id = c.id
+              ON ballot.election_id = source.election_id
+             AND ballot.candidate_id = source.id
             WHERE source_election.election_type = ANY(%s::text[])
               AND source_election.branch_id IS NOT NULL
               AND source_election.status = 'CLOSED'
-              AND c.is_approved = TRUE
-              AND c.review_status = 'APPROVED'
-            GROUP BY c.id, c.election_id, c.student_id, c.symbol_key
-        ), representative_winners AS (
+              AND source.is_approved = TRUE
+              AND source.review_status = 'APPROVED'
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM election_official_winners declared
+                  WHERE declared.election_id = source.election_id
+              )
+            GROUP BY source.id, source.election_id
+        ), legacy_winners AS (
             SELECT totals.*
-            FROM candidate_totals totals
+            FROM legacy_candidate_totals totals
             WHERE totals.vote_count = (
                 SELECT MAX(peer.vote_count)
-                FROM candidate_totals peer
+                FROM legacy_candidate_totals peer
                 WHERE peer.source_election_id = totals.source_election_id
             )
+        ), official_sources AS (
+            SELECT * FROM declared_winners
+            UNION ALL
+            SELECT * FROM legacy_winners
         )
         SELECT
-            representative_winners.source_candidate_id,
-            representative_winners.source_election_id,
+            official_sources.source_candidate_id,
+            official_sources.source_election_id,
             s.id,
             s.full_name,
             s.usn,
             b.name,
-            representative_winners.symbol_key,
+            source.symbol_key,
             source_election.election_type,
             source_election.title,
-            representative_winners.vote_count
-        FROM representative_winners
-        JOIN elections source_election
-          ON source_election.id = representative_winners.source_election_id
-        JOIN students s ON s.id = representative_winners.student_id
+            official_sources.vote_count
+        FROM official_sources
+        JOIN candidates source
+          ON source.id = official_sources.source_candidate_id
+         AND source.election_id = official_sources.source_election_id
+        JOIN elections source_election ON source_election.id = source.election_id
+        JOIN students s ON s.id = source.student_id
         JOIN accounts a ON a.id = s.account_id
         JOIN branches b ON b.id = s.branch_id
         JOIN election_eligible_branches eb
           ON eb.branch_id = s.branch_id AND eb.election_id = %s
-        WHERE (%s::text IS NULL OR UPPER(s.usn) = %s)
+        WHERE source_election.election_type = ANY(%s::text[])
+          AND source_election.branch_id IS NOT NULL
+          AND source_election.status = 'CLOSED'
+          AND source.is_approved = TRUE
+          AND source.review_status = 'APPROVED'
+          AND (%s::text IS NULL OR UPPER(s.usn) = %s)
           AND a.role = 'STUDENT'
           AND a.is_active = TRUE
           AND b.is_active = TRUE
-        ORDER BY b.name, s.usn, source_election.closes_at DESC,
-                 representative_winners.source_candidate_id;
-    """, (winner_types, election_id, usn, usn))
+        ORDER BY b.name, s.usn, source_election.closes_at DESC, source.id;
+    """, (winner_types, election_id, winner_types, usn, usn))
     return cur.fetchall()
 
 

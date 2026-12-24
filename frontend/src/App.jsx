@@ -64,6 +64,90 @@ const collegeElectionTypeOptions = [
 
 const ACADEMIC_YEARS = Array.from({ length: 27 }, (_, index) => 2022 + index);
 
+const principalWorkflowSteps = [
+  { id: "elections", title: "Conduct Election", detail: "Create draft" },
+  { id: "student-selection", title: "Student Selection", detail: "Select CR/FR winners" },
+  { id: "ballot-conduct", title: "Conduct Election", detail: "Prepare and conduct voting" },
+  { id: "election-results", title: "Election Results", detail: "View final results" },
+];
+
+function PrincipalWorkflow({
+  activeSection,
+  election,
+  onNavigate,
+  hasDraft,
+  hasPreparedBallot,
+  hasClosedElection,
+}) {
+  const selectedCount = Number(election?.selected_representative_count || 0);
+  const approvedCount = Number(election?.approved_candidate_count || 0);
+  const isOpen = election?.status === "OPEN";
+  const isClosed = election?.status === "CLOSED";
+  const hasActiveElection = Boolean(election);
+
+  const stateForStep = (step) => {
+    if (step.id === "elections") {
+      return {
+        complete: hasActiveElection || hasDraft,
+        available: true,
+        stateLabel: hasActiveElection || hasDraft ? "Completed" : step.detail,
+      };
+    }
+    if (step.id === "student-selection") {
+      return {
+        complete: selectedCount > 0,
+        available: hasDraft,
+        stateLabel: selectedCount > 0 ? `${selectedCount} saved` : step.detail,
+      };
+    }
+    if (step.id === "ballot-conduct") {
+      return {
+        complete: isClosed,
+        available: hasPreparedBallot,
+        stateLabel: isClosed ? "Completed" : isOpen ? "Voting live" : approvedCount >= 2 ? "Ready to publish" : step.detail,
+      };
+    }
+    return {
+      complete: isClosed,
+      available: hasClosedElection,
+      stateLabel: isClosed ? "Official results" : step.detail,
+    };
+  };
+
+  return (
+    <nav className="principal-workflow" aria-label="College election workflow">
+      <ol className="principal-workflow-progress">
+        {principalWorkflowSteps.map((step, index) => {
+          const state = stateForStep(step);
+          const isCurrent = activeSection === step.id;
+          const classes = [
+            isCurrent ? "is-current" : "",
+            state.complete && !isCurrent ? "is-complete" : "",
+          ].filter(Boolean).join(" ");
+          return (
+            <li className={classes} key={step.id}>
+              <button
+                type="button"
+                onClick={() => onNavigate(step.id)}
+                disabled={!state.available && !isCurrent}
+                aria-current={isCurrent ? "step" : undefined}
+              >
+                <span className="principal-workflow-number" aria-hidden="true">
+                  {state.complete && !isCurrent ? "✓" : index + 1}
+                </span>
+                <span className="principal-workflow-copy">
+                  <strong>{step.title}</strong>
+                  <small>{state.stateLabel}</small>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
 function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState(() => {
@@ -134,6 +218,8 @@ const [emailResendIn, setEmailResendIn] = useState(0);
   const [principalElections, setPrincipalElections] = useState([]);
   const [principalElectionsLoading, setPrincipalElectionsLoading] = useState(false);
   const [selectedPrincipalElectionId, setSelectedPrincipalElectionId] = useState("");
+  const [workflowElectionId, setWorkflowElectionId] = useState("");
+  const [lastCreatedDraftId, setLastCreatedDraftId] = useState("");
   const [principalCandidates, setPrincipalCandidates] = useState([]);
   const [principalCandidateSelectionId, setPrincipalCandidateSelectionId] = useState("");
   const [principalCandidateManifesto, setPrincipalCandidateManifesto] = useState("");
@@ -1202,8 +1288,12 @@ useEffect(() => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Election creation is not available in the current backend yet.");
-      setElectionMessage(data.message || "Election created successfully.");
+      const createdElectionId = String(data.election?.id || "");
+      setElectionMessage(data.message || "Draft saved. Choose official representatives to continue.");
       setElectionMessageType("success");
+      setWorkflowElectionId(createdElectionId);
+      setSelectedPrincipalElectionId(createdElectionId);
+      setLastCreatedDraftId(createdElectionId);
       setElectionTitle("");
       setCollegeElectionType("PRESIDENT");
       setCollegePositionName("");
@@ -1255,6 +1345,7 @@ useEffect(() => {
       }
       const representatives = Array.isArray(data.representatives) ? data.representatives : [];
       setRepresentativesElectionId(String(electionId));
+      setWorkflowElectionId(String(electionId));
       setPrincipalRepresentatives(representatives);
       setSelectedRepresentativeCandidateIds(
         representatives
@@ -1274,12 +1365,14 @@ useEffect(() => {
   }
 
   const openRepresentativeSelection = async (electionId) => {
+    setWorkflowElectionId(String(electionId));
     setPrincipalSection("student-selection");
     setPrincipalResult(null);
     await loadPrincipalRepresentatives(electionId);
   };
 
   const openBallotConduct = async (electionId) => {
+    setWorkflowElectionId(String(electionId));
     setPrincipalSection("ballot-conduct");
     setPrincipalResult(null);
     await loadPrincipalCandidates(electionId);
@@ -1324,6 +1417,7 @@ useEffect(() => {
 
   async function loadPrincipalCandidates(electionId) {
     setSelectedPrincipalElectionId(String(electionId));
+    setWorkflowElectionId(String(electionId));
     setPrincipalResult(null);
     setPrincipalCandidateSelectionId("");
     try {
@@ -1356,10 +1450,103 @@ useEffect(() => {
     }
   }
 
+  const activeWorkflowElection = principalElections.find(
+    (election) => String(election.id) === String(
+      workflowElectionId || representativesElectionId || selectedPrincipalElectionId
+    )
+  ) || null;
+  const hasDraftElection = principalElections.some((election) => election.status === "DRAFT");
+  const hasPreparedBallot = principalElections.some((election) => (
+    election.status === "OPEN"
+    || (election.status === "DRAFT" && Number(election.selected_representative_count) > 0)
+  ));
+  const hasClosedElection = principalElections.some((election) => election.status === "CLOSED");
+
+  const navigatePrincipalWorkflow = async (section) => {
+    if (section === "elections") {
+      setPrincipalSection("elections");
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      return;
+    }
+
+    const draftElection = activeWorkflowElection?.status === "DRAFT"
+      ? activeWorkflowElection
+      : principalElections.find((election) => election.status === "DRAFT");
+
+    if (section === "student-selection") {
+      if (!draftElection) {
+        setElectionMessage("Create a draft before selecting official CR/FR winners.");
+        setElectionMessageType("error");
+        setPrincipalSection("elections");
+        return;
+      }
+      await openRepresentativeSelection(draftElection.id);
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      return;
+    }
+
+    if (section === "ballot-conduct") {
+      const openElection = activeWorkflowElection?.status === "OPEN"
+        ? activeWorkflowElection
+        : principalElections.find((election) => election.status === "OPEN");
+      const preparedDraft = activeWorkflowElection?.status === "DRAFT"
+        && Number(activeWorkflowElection.selected_representative_count) > 0
+        ? activeWorkflowElection
+        : principalElections.find((election) => (
+          election.status === "DRAFT" && Number(election.selected_representative_count) > 0
+        ));
+      const ballotElection = openElection || preparedDraft;
+      if (!ballotElection) {
+        setElectionMessage(draftElection
+          ? "Save at least one official CR/FR winner before preparing the ballot."
+          : "Choose a draft election before preparing its ballot.");
+        setElectionMessageType("error");
+        if (draftElection) {
+          await openRepresentativeSelection(draftElection.id);
+        } else {
+          setPrincipalSection("elections");
+        }
+        return;
+      }
+      if (ballotElection.status === "OPEN") {
+        await openBallotConduct(ballotElection.id);
+        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+        return;
+      }
+      const representatives = String(representativesElectionId) === String(ballotElection.id)
+        ? principalRepresentatives
+        : await loadPrincipalRepresentatives(ballotElection.id);
+      if (!representatives.some((representative) => representative.selected && representative.selection_id)) {
+        setElectionMessage("Save at least one official CR/FR winner before preparing the ballot.");
+        setElectionMessageType("error");
+        await openRepresentativeSelection(ballotElection.id);
+        return;
+      }
+      await openBallotConduct(ballotElection.id);
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      return;
+    }
+
+    if (section === "election-results") {
+      const closedElection = activeWorkflowElection?.status === "CLOSED"
+        ? activeWorkflowElection
+        : principalElections.find((election) => election.status === "CLOSED");
+      if (!closedElection) {
+        setElectionMessage("Official results are available only after an election is closed.");
+        setElectionMessageType("error");
+        return;
+      }
+      setWorkflowElectionId(String(closedElection.id));
+      setPrincipalSection("election-results");
+      await loadPrincipalResult(closedElection.id);
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    }
+  };
+
   const handlePrincipalCandidateSubmit = async (event) => {
     event.preventDefault();
     if (!selectedPrincipalElectionId || !principalCandidateSelectionId) {
-      setElectionMessage("Choose a saved Step 2 representative before registering a candidate.");
+      setElectionMessage("Choose a saved representative before registering a candidate.");
       setElectionMessageType("error");
       return;
     }
@@ -1461,6 +1648,7 @@ useEffect(() => {
       setPrincipalResult(data.result || null);
       setPrincipalResults((current) => ({ ...current, [electionId]: data.result || null }));
       setSelectedPrincipalElectionId(String(electionId));
+      setWorkflowElectionId(String(electionId));
     } catch (error) {
       setPrincipalResult(null);
       setElectionMessage(error.message || "Could not load results.");
@@ -2097,10 +2285,10 @@ const registeredBranchCount = dashboardBranches.length;
       { id: "overview", label: "Overview", icon: "▦" },
       { id: "branches", label: "Manage Branches", icon: "⌂" },
       { id: "hods", label: "HOD Management", icon: "♙" },
-      { id: "elections", label: "Conduct Election · Draft", icon: "◷" },
-      { id: "student-selection", label: "Student Selection", icon: "♧" },
-      { id: "ballot-conduct", label: "Conduct Election · Ballot", icon: "✓" },
-      { id: "election-results", label: "Election Results", icon: "▥" },
+      { id: "elections", label: "Drafts", icon: "◷" },
+      { id: "student-selection", label: "Students", icon: "♧" },
+      { id: "ballot-conduct", label: "Voting", icon: "✓" },
+      { id: "election-results", label: "Results", icon: "▥" },
       { id: "settings", label: "Settings", icon: "⚙" },
     ];
 
@@ -2111,10 +2299,10 @@ const registeredBranchCount = dashboardBranches.length;
       overview: "A clear summary of college branches, students and elections.",
       branches: "Register and maintain the college departments.",
       hods: "Register department heads and manage branch access.",
-      elections: "Step 1 · Create a college election draft.",
-      "student-selection": "Step 2 · Select official CR and FR winners.",
-      "ballot-conduct": "Step 3 · Assign candidates and conduct voting.",
-      "election-results": "Step 4 · Review official election outcomes.",
+      elections: "Create and manage college election drafts.",
+      "student-selection": "Choose official CR and FR representatives.",
+      "ballot-conduct": "Prepare the ballot and manage voting.",
+      "election-results": "Review official election outcomes.",
       settings: "Manage your account preferences.",
     };
 
@@ -2138,6 +2326,10 @@ const registeredBranchCount = dashboardBranches.length;
                 type="button"
                 className={principalSection === item.id ? "active" : ""}
                 onClick={() => {
+                  if (["elections", "student-selection", "ballot-conduct", "election-results"].includes(item.id)) {
+                    void navigatePrincipalWorkflow(item.id);
+                    return;
+                  }
                   setPrincipalSection(item.id);
                   window.scrollTo({ top: 0, left: 0, behavior: "auto" });
                 }}
@@ -2655,17 +2847,19 @@ const registeredBranchCount = dashboardBranches.length;
 
               {["elections", "ballot-conduct"].includes(principalSection) && (
                 <div className="principal-election-page">
-                  <ol className="principal-workflow-progress" aria-label="College election workflow">
-                    <li className={principalSection === "elections" ? "is-current" : ""}><span>1</span><div><strong>Conduct Election</strong><small>Create draft</small></div></li>
-                    <li><span>2</span><div><strong>Student Selection</strong><small>Choose CR/FR winners</small></div></li>
-                    <li className={principalSection === "ballot-conduct" ? "is-current" : ""}><span>3</span><div><strong>Conduct Election</strong><small>Assign and publish</small></div></li>
-                    <li><span>4</span><div><strong>Election Results</strong><small>Official outcomes</small></div></li>
-                  </ol>
+                  <PrincipalWorkflow
+                    activeSection={principalSection}
+                    election={activeWorkflowElection}
+                    onNavigate={navigatePrincipalWorkflow}
+                    hasDraft={hasDraftElection}
+                    hasPreparedBallot={hasPreparedBallot}
+                    hasClosedElection={hasClosedElection}
+                  />
                   {principalSection === "elections" && (
                     <>
                   <section className="principal-panel principal-election-panel">
                     <div className="principal-election-panel-heading">
-                      <span className="principal-section-kicker">STEP 1 · CONDUCT ELECTION</span>
+                      <span className="principal-section-kicker">ELECTION DRAFT</span>
                       <h2>Create election draft</h2>
                       <p>Create a draft with the required election details.</p>
                     </div>
@@ -2823,9 +3017,18 @@ const registeredBranchCount = dashboardBranches.length;
                       </div>
 
                       {electionMessage && (
-                        <p className={`principal-feedback ${electionMessageType === "error" ? "is-error" : "is-success"}`} role="status" aria-live="polite">
-                          {electionMessage}
-                        </p>
+                        <div className={`principal-feedback principal-election-feedback ${electionMessageType === "error" ? "is-error" : "is-success"}`} role="status" aria-live="polite">
+                          <span>{electionMessage}</span>
+                          {electionMessageType === "success" && lastCreatedDraftId && (
+                            <button
+                              type="button"
+                              className="principal-secondary-button"
+                              onClick={() => void openRepresentativeSelection(lastCreatedDraftId)}
+                            >
+                              Choose students →
+                            </button>
+                          )}
+                        </div>
                       )}
 
                       <div className="principal-election-form-footer">
@@ -2860,8 +3063,7 @@ const registeredBranchCount = dashboardBranches.length;
                               <span>{election.title} · {election.eligible_voters} eligible voters · {election.approved_candidate_count} approved</span>
                             </div>
                             <div className="principal-row-actions">
-                              <button type="button" onClick={() => void openRepresentativeSelection(election.id)}>Step 2: Select students</button>
-                              <button type="button" className="principal-secondary-button" onClick={() => void openBallotConduct(election.id)}>Step 3: Conduct election</button>
+                              <button type="button" onClick={() => void openRepresentativeSelection(election.id)}>Select students</button>
                             </div>
                           </article>
                         ))}
@@ -2875,9 +3077,26 @@ const registeredBranchCount = dashboardBranches.length;
                   <section className="principal-panel principal-election-management-panel">
                     <div className="principal-election-panel-heading">
                       <div>
-                        <span className="principal-section-kicker">STEP 3 · CONDUCT ELECTION</span>
-                        <h2>Assign and publish candidates</h2>
-                        <p>Only representatives saved in Step 2 can be assigned. Their original CR/FR symbols are retained.</p>
+                        <span className="principal-section-kicker">VOTING MANAGEMENT</span>
+                        <h2>Prepare and conduct voting</h2>
+                        <p>Assign saved representatives, review the ballot, then publish and control voting.</p>
+                      </div>
+                      <div className="principal-conduct-control">
+                        <label htmlFor="principalBallotElection">Election workspace</label>
+                        <select
+                          id="principalBallotElection"
+                          value={selectedPrincipalElectionId}
+                          onChange={(event) => {
+                            if (event.target.value) void loadPrincipalCandidates(event.target.value);
+                          }}
+                        >
+                          <option value="">Select an existing election</option>
+                          {principalElections.map((election) => (
+                            <option key={election.id} value={election.id}>
+                              {election.position_label} — {election.title} ({election.status})
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
 
@@ -2888,8 +3107,9 @@ const registeredBranchCount = dashboardBranches.length;
                     ) : (
                       <div className="principal-election-existing-list">
                         {principalElections.map((election) => (
-                          <article className="principal-election-existing-card" key={election.id}>
+                          <article className={`principal-election-existing-card ${String(election.id) === selectedPrincipalElectionId ? "is-selected" : ""}`} key={election.id}>
                             <div>
+                              <span className={`principal-status-badge is-${String(election.status || "").toLowerCase()}`}>{election.status}</span>
                               <h3>{election.position_label || election.title}</h3>
                               {election.position_label && election.position_label !== election.title && <p>{election.title}</p>}
                               {election.description && <p>{election.description}</p>}
@@ -2905,11 +3125,20 @@ const registeredBranchCount = dashboardBranches.length;
                                   type="button"
                                   onClick={() => void openRepresentativeSelection(election.id)}
                                 >
-                                  Step 2 selection
+                                  Student selection
                                 </button>
                               )}
-                              <button type="button" onClick={() => void loadPrincipalCandidates(election.id)}>
-                                {election.status === "DRAFT" ? "Step 3 candidates" : "Review candidates"}
+                              <button type="button" onClick={() => {
+                                setWorkflowElectionId(String(election.id));
+                                if (election.status === "DRAFT" && !Number(election.selected_representative_count)) {
+                                  void openRepresentativeSelection(election.id);
+                                  return;
+                                }
+                                void loadPrincipalCandidates(election.id);
+                              }}>
+                                {election.status === "DRAFT" && !Number(election.selected_representative_count)
+                                  ? "Select students"
+                                  : election.status === "DRAFT" ? "Open ballot workspace" : "Review ballot"}
                               </button>
                               {election.status === "DRAFT" && (
                                 <button
@@ -2917,7 +3146,7 @@ const registeredBranchCount = dashboardBranches.length;
                                   className="principal-primary-button"
                                   onClick={() => changePrincipalElectionStatus(election.id, "start")}
                                 >
-                                  Publish & start voting
+                                  Publish ballot & start voting
                                 </button>
                               )}
                               {election.status === "OPEN" && (
@@ -2962,7 +3191,7 @@ const registeredBranchCount = dashboardBranches.length;
                             </div>
                             {selectedElection?.status === "DRAFT" && (
                               <button type="button" className="principal-secondary-button" onClick={() => void openRepresentativeSelection(selectedElection.id)}>
-                                Edit Step 2 selection
+                                Edit student selection
                               </button>
                             )}
                           </div>
@@ -2971,7 +3200,7 @@ const registeredBranchCount = dashboardBranches.length;
                             <form className="principal-election-form" onSubmit={handlePrincipalCandidateSubmit}>
                               <div className="principal-election-fields">
                                 <div className="principal-election-field principal-election-title-field">
-                                  <label htmlFor="principalCandidateSelection">Saved Step 2 representative</label>
+                                  <label htmlFor="principalCandidateSelection">Saved representative</label>
                                   <select
                                     id="principalCandidateSelection"
                                     value={principalCandidateSelectionId}
@@ -2980,7 +3209,7 @@ const registeredBranchCount = dashboardBranches.length;
                                     disabled={savedRepresentatives.length === 0}
                                   >
                                     <option value="">
-                                      {savedRepresentatives.length ? "Select a saved representative" : "No Step 2 representatives saved"}
+                                      {savedRepresentatives.length ? "Select a saved representative" : "No representatives saved"}
                                     </option>
                                     {savedRepresentatives.map((representative) => (
                                       <option
@@ -3058,16 +3287,18 @@ const registeredBranchCount = dashboardBranches.length;
 
               {principalSection === "student-selection" && (
                 <div className="principal-election-page">
-                  <ol className="principal-workflow-progress" aria-label="College election workflow">
-                    <li><span>1</span><div><strong>Conduct Election</strong><small>Draft created</small></div></li>
-                    <li className="is-current"><span>2</span><div><strong>Student Selection</strong><small>Choose CR/FR winners</small></div></li>
-                    <li><span>3</span><div><strong>Conduct Election</strong><small>Assign and publish</small></div></li>
-                    <li><span>4</span><div><strong>Election Results</strong><small>Official outcomes</small></div></li>
-                  </ol>
+                  <PrincipalWorkflow
+                    activeSection={principalSection}
+                    election={activeWorkflowElection}
+                    onNavigate={navigatePrincipalWorkflow}
+                    hasDraft={hasDraftElection}
+                    hasPreparedBallot={hasPreparedBallot}
+                    hasClosedElection={hasClosedElection}
+                  />
                   <section className="principal-panel principal-selection-panel">
                     <div className="principal-election-panel-heading">
                       <div>
-                        <span className="principal-section-kicker">STEP 2 · STUDENT SELECTION</span>
+                        <span className="principal-section-kicker">STUDENT SELECTION</span>
                         <h2>Select official representatives</h2>
                         <p>Only declared winners of closed CR and FR elections in this draft’s participating branches are shown.</p>
                       </div>
@@ -3127,9 +3358,16 @@ const registeredBranchCount = dashboardBranches.length;
                           })}
                         </div>
                         <div className="principal-selection-footer">
-                          <p>Selections remain editable while this election is a draft.</p>
+                          <p>{principalRepresentatives.filter((representative) => representative.selected).length} saved selection(s). Save changes before preparing the ballot.</p>
                           <div>
-                            <button type="button" className="principal-secondary-button" onClick={() => void openBallotConduct(representativesElectionId)}>Continue to Step 3</button>
+                            <button
+                              type="button"
+                              className="principal-secondary-button"
+                              disabled={representativesSaving || !principalRepresentatives.some((representative) => representative.selected)}
+                              onClick={() => void navigatePrincipalWorkflow("ballot-conduct")}
+                            >
+                              Continue to voting
+                            </button>
                             <button type="button" className="principal-primary-button" disabled={representativesSaving} onClick={() => void saveRepresentativeSelection()}>{representativesSaving ? "Saving…" : "Save selection"}</button>
                           </div>
                         </div>
@@ -3141,16 +3379,18 @@ const registeredBranchCount = dashboardBranches.length;
 
               {principalSection === "election-results" && (
                 <div className="principal-election-page">
-                  <ol className="principal-workflow-progress" aria-label="College election workflow">
-                    <li><span>1</span><div><strong>Conduct Election</strong><small>Draft created</small></div></li>
-                    <li><span>2</span><div><strong>Student Selection</strong><small>Representatives chosen</small></div></li>
-                    <li><span>3</span><div><strong>Conduct Election</strong><small>Ballot closed</small></div></li>
-                    <li className="is-current"><span>4</span><div><strong>Election Results</strong><small>Official outcomes</small></div></li>
-                  </ol>
+                  <PrincipalWorkflow
+                    activeSection={principalSection}
+                    election={activeWorkflowElection}
+                    onNavigate={navigatePrincipalWorkflow}
+                    hasDraft={hasDraftElection}
+                    hasPreparedBallot={hasPreparedBallot}
+                    hasClosedElection={hasClosedElection}
+                  />
                   <section className="principal-panel principal-results-panel">
                     <div className="principal-election-panel-heading">
                       <div>
-                        <span className="principal-section-kicker">STEP 4 · ELECTION RESULTS</span>
+                        <span className="principal-section-kicker">OFFICIAL RESULTS</span>
                         <h2>Official election results</h2>
                         <p>Closed college-wide elections only. Results contain aggregate ballot totals and no voter identities.</p>
                       </div>

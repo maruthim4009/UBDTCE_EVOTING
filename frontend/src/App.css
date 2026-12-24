@@ -7494,18 +7494,34 @@ a:focus-visible {
 }
 
 .principal-app-shell .principal-workflow-progress li {
-  display: flex;
-  align-items: center;
   min-width: 0;
-  gap: 9px;
-  padding: 9px 10px;
   border: 1px solid #dbe4ee;
   border-radius: 8px;
   background: #ffffff;
   color: #6c7b8e;
+  overflow: hidden;
 }
 
-.principal-app-shell .principal-workflow-progress li > span {
+.principal-app-shell .principal-workflow-progress li > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.principal-app-shell .principal-workflow-progress li > button:disabled {
+  cursor: not-allowed;
+}
+
+.principal-app-shell .principal-workflow-progress .principal-workflow-number {
   display: grid;
   flex: 0 0 24px;
   width: 24px;
@@ -7516,6 +7532,10 @@ a:focus-visible {
   color: #64748b;
   font-size: 11px;
   font-weight: 800;
+}
+
+.principal-app-shell .principal-workflow-copy {
+  min-width: 0;
 }
 
 .principal-app-shell .principal-workflow-progress strong,
@@ -7541,9 +7561,24 @@ a:focus-visible {
   background: #f2f7fb;
 }
 
-.principal-app-shell .principal-workflow-progress .is-current > span {
+.principal-app-shell .principal-workflow-progress .is-current .principal-workflow-number {
   background: #1d5d92;
   color: #ffffff;
+}
+
+.principal-app-shell .principal-workflow-progress .is-complete {
+  border-color: #b8d9c8;
+  background: #f3faf6;
+}
+
+.principal-app-shell .principal-workflow-progress .is-complete .principal-workflow-number {
+  background: #28734e;
+  color: #ffffff;
+}
+
+.principal-app-shell .principal-workflow-progress li > button:focus-visible {
+  outline: 2px solid #1d5d92;
+  outline-offset: -2px;
 }
 
 .principal-app-shell .principal-draft-list-panel,
@@ -7579,6 +7614,44 @@ a:focus-visible {
   border: 1px solid #dce5ee;
   border-radius: 9px;
   background: #ffffff;
+}
+
+.principal-app-shell .principal-election-existing-card.is-selected {
+  border-color: #5b82a6;
+  box-shadow: 0 0 0 2px rgba(45, 99, 143, 0.09);
+}
+
+.principal-app-shell .principal-status-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  margin-bottom: 6px;
+  padding: 2px 7px;
+  border: 1px solid #d7e1eb;
+  border-radius: 999px;
+  background: #f5f8fb;
+  color: #64778c;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.principal-app-shell .principal-status-badge.is-draft {
+  border-color: #ead7ac;
+  background: #fff9ea;
+  color: #856320;
+}
+
+.principal-app-shell .principal-status-badge.is-open {
+  border-color: #b9d8e8;
+  background: #eef8fd;
+  color: #1c5b84;
+}
+
+.principal-app-shell .principal-status-badge.is-closed {
+  border-color: #b8dcc8;
+  background: #eff9f3;
+  color: #216545;
 }
 
 .principal-app-shell .principal-draft-row {
@@ -7619,6 +7692,13 @@ a:focus-visible {
   gap: 14px;
 }
 
+.principal-app-shell .principal-election-management-panel .principal-election-panel-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
 .principal-app-shell .principal-selection-control {
   display: grid;
   flex: 0 1 290px;
@@ -7641,6 +7721,41 @@ a:focus-visible {
   color: #233a55;
   font: inherit;
   font-size: 12px;
+}
+
+.principal-app-shell .principal-conduct-control {
+  display: grid;
+  flex: 0 1 320px;
+  gap: 5px;
+  min-width: 230px;
+}
+
+.principal-app-shell .principal-conduct-control label {
+  color: #486078;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.principal-app-shell .principal-conduct-control select {
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid #ccd7e3;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #233a55;
+  font: inherit;
+  font-size: 12px;
+}
+
+.principal-app-shell .principal-election-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.principal-app-shell .principal-election-feedback .principal-secondary-button {
+  flex: 0 0 auto;
 }
 
 .principal-app-shell .principal-selection-toolbar,
@@ -7904,6 +8019,7 @@ a:focus-visible {
   }
 
   .principal-app-shell .principal-selection-panel .principal-election-panel-heading,
+  .principal-app-shell .principal-election-management-panel .principal-election-panel-heading,
   .principal-app-shell .principal-draft-row,
   .principal-app-shell .principal-selection-footer,
   .principal-app-shell .principal-result-card > header {
@@ -7913,6 +8029,20 @@ a:focus-visible {
 
   .principal-app-shell .principal-selection-control {
     min-width: 0;
+  }
+
+  .principal-app-shell .principal-conduct-control {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .principal-app-shell .principal-election-feedback {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .principal-app-shell .principal-election-feedback .principal-secondary-button {
+    width: 100%;
   }
 
   .principal-app-shell .principal-representative-grid {
