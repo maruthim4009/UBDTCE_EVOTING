@@ -37,6 +37,7 @@ from app import (
     valid_admission_year,
     valid_email_address,
     create_principal_election,
+    list_principal_election_candidates,
     start_principal_election,
     create_hod_election,
     cast_student_vote,
@@ -375,6 +376,28 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         start_source = inspect.getsource(start_principal_election)
         self.assertIn("official_sources", start_source)
         self.assertIn("preserved_symbol_key", start_source)
+
+    def test_principal_draft_and_selection_flow_stays_scoped_to_one_draft(self):
+        root = Path(__file__).resolve().parents[2]
+        principal_app = (root / "frontend" / "src" / "App.jsx").read_text(
+            encoding="utf-8"
+        )
+        candidate_source = inspect.getsource(list_principal_election_candidates)
+
+        # The Drafts section is deliberately not a workflow banner. A saved
+        # draft opens its selection workspace directly, where it remains
+        # identifiable without making the Principal select it a second time.
+        self.assertNotIn("principalWorkflowSteps", principal_app)
+        self.assertNotIn("<PrincipalWorkflow", principal_app)
+        self.assertIn("Select Students", principal_app)
+        self.assertNotIn('htmlFor="representativeElection"', principal_app)
+        self.assertIn("continueToPrincipalVoting", principal_app)
+        self.assertIn("Save the student selection before continuing to voting.", principal_app)
+
+        # The candidate workspace exposes the original CR/FR office alongside
+        # the preserved source symbol; it never substitutes a new symbol.
+        self.assertIn("source_election.election_type", candidate_source)
+        self.assertIn('"elected_position": row[12]', candidate_source)
 
     def test_vote_transaction_rechecks_state_and_audits_without_voter_identity(self):
         source = inspect.getsource(cast_student_vote)

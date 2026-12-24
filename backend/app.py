@@ -4016,7 +4016,7 @@ def create_principal_election():
             "status": "ok",
             "message": (
                 f"{COLLEGE_ELECTION_POLICIES[election_type]['label']} election created as a draft. "
-                "Register and approve at least two eligible candidates before starting voting."
+                "Select official CR/FR winners to continue."
             ),
             "election": {
                 "id": election[0], "title": election[1],
@@ -4320,13 +4320,16 @@ def list_principal_election_candidates(election_id):
                     SELECT c.id, s.full_name, s.usn, b.name, c.manifesto,
                            c.symbol_key, c.preserved_symbol_key,
                            c.is_approved, c.review_status, c.created_at,
-                           selection.id, selection.source_election_id
+                           selection.id, selection.source_election_id,
+                           source_election.election_type
                     FROM candidates c
                     JOIN students s ON s.id = c.student_id
                     JOIN branches b ON b.id = s.branch_id
                     LEFT JOIN college_election_representative_selections selection
                       ON selection.election_id = c.election_id
                      AND selection.student_id = c.student_id
+                    LEFT JOIN elections source_election
+                      ON source_election.id = selection.source_election_id
                     WHERE c.election_id = %s
                     ORDER BY c.created_at ASC, c.id ASC;
                 """, (election_id,))
@@ -4344,6 +4347,7 @@ def list_principal_election_candidates(election_id):
                         "created_at": _isoformat(row[9]),
                         "selection_id": row[10],
                         "source_election_id": row[11],
+                        "elected_position": row[12],
                     }
                     for row in cur.fetchall()
                 ]

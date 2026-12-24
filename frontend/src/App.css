@@ -5347,6 +5347,7 @@ a:focus-visible {
 /* College-wide election: clear information hierarchy and restrained gold accents. */
 .principal-election-page {
   width: 100%;
+  max-width: none;
 }
 
 .principal-election-panel {
@@ -7484,103 +7485,6 @@ a:focus-visible {
   }
 }
 
-.principal-app-shell .principal-workflow-progress {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0 0 14px;
-  padding: 0;
-  list-style: none;
-}
-
-.principal-app-shell .principal-workflow-progress li {
-  min-width: 0;
-  border: 1px solid #dbe4ee;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #6c7b8e;
-  overflow: hidden;
-}
-
-.principal-app-shell .principal-workflow-progress li > button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  gap: 9px;
-  padding: 9px 10px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.principal-app-shell .principal-workflow-progress li > button:disabled {
-  cursor: not-allowed;
-}
-
-.principal-app-shell .principal-workflow-progress .principal-workflow-number {
-  display: grid;
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border-radius: 50%;
-  background: #edf2f7;
-  color: #64748b;
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.principal-app-shell .principal-workflow-copy {
-  min-width: 0;
-}
-
-.principal-app-shell .principal-workflow-progress strong,
-.principal-app-shell .principal-workflow-progress small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.principal-app-shell .principal-workflow-progress strong {
-  color: #233a55;
-  font-size: 12px;
-}
-
-.principal-app-shell .principal-workflow-progress small {
-  margin-top: 2px;
-  font-size: 10px;
-}
-
-.principal-app-shell .principal-workflow-progress .is-current {
-  border-color: #2d638f;
-  background: #f2f7fb;
-}
-
-.principal-app-shell .principal-workflow-progress .is-current .principal-workflow-number {
-  background: #1d5d92;
-  color: #ffffff;
-}
-
-.principal-app-shell .principal-workflow-progress .is-complete {
-  border-color: #b8d9c8;
-  background: #f3faf6;
-}
-
-.principal-app-shell .principal-workflow-progress .is-complete .principal-workflow-number {
-  background: #28734e;
-  color: #ffffff;
-}
-
-.principal-app-shell .principal-workflow-progress li > button:focus-visible {
-  outline: 2px solid #1d5d92;
-  outline-offset: -2px;
-}
-
 .principal-app-shell .principal-draft-list-panel,
 .principal-app-shell .principal-selection-panel,
 .principal-app-shell .principal-results-panel {
@@ -7699,28 +7603,39 @@ a:focus-visible {
   gap: 14px;
 }
 
-.principal-app-shell .principal-selection-control {
+.principal-app-shell .principal-selected-draft {
   display: grid;
   flex: 0 1 290px;
-  gap: 5px;
   min-width: 220px;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid #d7e3ed;
+  border-radius: 8px;
+  background: #f7fbfe;
 }
 
-.principal-app-shell .principal-selection-control label {
-  color: #486078;
-  font-size: 11px;
-  font-weight: 750;
+.principal-app-shell .principal-selected-draft span {
+  color: #687c91;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
-.principal-app-shell .principal-selection-control select {
-  min-height: 38px;
-  padding: 7px 9px;
-  border: 1px solid #ccd7e3;
-  border-radius: 7px;
-  background: #ffffff;
-  color: #233a55;
-  font: inherit;
+.principal-app-shell .principal-selected-draft strong {
+  overflow: hidden;
+  color: #193a59;
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.principal-app-shell .principal-selected-draft small {
+  overflow: hidden;
+  color: #6b7e91;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .principal-app-shell .principal-conduct-control {
@@ -7756,6 +7671,23 @@ a:focus-visible {
 
 .principal-app-shell .principal-election-feedback .principal-secondary-button {
   flex: 0 0 auto;
+}
+
+.principal-app-shell .principal-election-readiness {
+  margin: 0 0 12px;
+  padding: 9px 11px;
+  border: 1px solid #ead9ae;
+  border-radius: 7px;
+  background: #fff9ea;
+  color: #795d21;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.principal-app-shell .principal-election-readiness.is-ready {
+  border-color: #bfdfca;
+  background: #eff9f3;
+  color: #176343;
 }
 
 .principal-app-shell .principal-selection-toolbar,
@@ -8014,10 +7946,6 @@ a:focus-visible {
 }
 
 @media (max-width: 760px) {
-  .principal-app-shell .principal-workflow-progress {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .principal-app-shell .principal-selection-panel .principal-election-panel-heading,
   .principal-app-shell .principal-election-management-panel .principal-election-panel-heading,
   .principal-app-shell .principal-draft-row,
@@ -8027,7 +7955,7 @@ a:focus-visible {
     flex-direction: column;
   }
 
-  .principal-app-shell .principal-selection-control {
+  .principal-app-shell .principal-selected-draft {
     min-width: 0;
   }
 
