@@ -64,6 +64,11 @@ MIGRATIONS = (
         "custom_branch_election_cohort_migration.sql",
         "transactional",
     ),
+    Migration(
+        "011_college_election_workflow",
+        "college_election_workflow_migration.sql",
+        "transactional",
+    ),
 )
 
 

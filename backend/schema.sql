@@ -132,6 +132,14 @@ CREATE TABLE candidates (
             'book', 'compass', 'gear', 'lamp', 'leaf',
             'pen', 'shield', 'star', 'torch', 'tree'
         )),
+    -- A second-level candidate keeps the symbol issued in the source CR/FR
+    -- election.  It remains separate because two branches can legitimately
+    -- have winners with the same original symbol.
+    preserved_symbol_key VARCHAR(32)
+        CHECK (preserved_symbol_key IS NULL OR preserved_symbol_key IN (
+            'book', 'compass', 'gear', 'lamp', 'leaf',
+            'pen', 'shield', 'star', 'torch', 'tree'
+        )),
     is_approved BOOLEAN NOT NULL DEFAULT FALSE,
     review_status VARCHAR(12) NOT NULL DEFAULT 'PENDING'
         CHECK (review_status IN ('PENDING', 'APPROVED', 'REJECTED')),
@@ -168,7 +176,7 @@ CREATE TABLE voter_participation (
 -- 11. Hash-linked audit log.
 CREATE TABLE audit_events (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    election_id BIGINT REFERENCES elections(id),
+    election_id BIGINT REFERENCES elections(id) ON DELETE SET NULL,
     event_type VARCHAR(60) NOT NULL,
     event_data JSONB NOT NULL DEFAULT '{}'::jsonb,
     previous_hash BYTEA,
@@ -180,6 +188,38 @@ CREATE TABLE audit_events (
     CHECK (
         previous_hash IS NULL OR octet_length(previous_hash) = 32
     )
+);
+
+-- Principal review of the official CR/FR winners selected for a separate
+-- college-wide election.  The source pair retains the authoritative HOD
+-- election and candidate, so a Principal cannot substitute an ordinary
+-- student or invent a winner client-side.
+CREATE TABLE college_election_representative_selections (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    election_id BIGINT NOT NULL REFERENCES elections(id) ON DELETE CASCADE,
+    student_id BIGINT NOT NULL REFERENCES students(id),
+    source_election_id BIGINT NOT NULL REFERENCES elections(id),
+    source_candidate_id BIGINT NOT NULL,
+    selected_by BIGINT NOT NULL REFERENCES accounts(id),
+    selected_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (election_id, student_id),
+    UNIQUE (election_id, source_candidate_id),
+    FOREIGN KEY (source_candidate_id, source_election_id)
+        REFERENCES candidates(id, election_id)
+);
+
+-- Official results are saved only after an election closes.  A tied result
+-- has one row per tied candidate and never stores voter identifiers.
+CREATE TABLE election_official_winners (
+    election_id BIGINT NOT NULL REFERENCES elections(id) ON DELETE CASCADE,
+    candidate_id BIGINT NOT NULL,
+    vote_count INTEGER NOT NULL CHECK (vote_count >= 0),
+    vote_percentage NUMERIC(7, 2) NOT NULL CHECK (vote_percentage >= 0 AND vote_percentage <= 100),
+    winner_status VARCHAR(12) NOT NULL CHECK (winner_status IN ('WINNER', 'TIED')),
+    declared_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (election_id, candidate_id),
+    FOREIGN KEY (candidate_id, election_id)
+        REFERENCES candidates(id, election_id)
 );
 
 -- Activation links are opaque, one-time secrets. Only their SHA-256 hashes
@@ -212,6 +252,12 @@ CREATE INDEX idx_candidates_election_review
 CREATE UNIQUE INDEX uq_candidates_election_symbol_key
     ON candidates (election_id, symbol_key)
     WHERE symbol_key IS NOT NULL;
+
+CREATE INDEX idx_college_election_selection
+    ON college_election_representative_selections (election_id, student_id);
+
+CREATE INDEX idx_election_official_winners_election
+    ON election_official_winners (election_id, candidate_id);
 
 CREATE INDEX idx_ballots_election
     ON ballots (election_id);
