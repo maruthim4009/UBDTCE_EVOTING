@@ -52,11 +52,13 @@ const roles = [
 ];
 
 const collegeElectionTypeOptions = [
-  { value: "PRESIDENT", label: "College President", candidateRule: "Candidates must be verified winners of completed CR or FR elections." },
-  { value: "JOINT_SECRETARY", label: "Joint Secretary", candidateRule: "Candidates must be verified winners of completed CR or FR elections." },
-  { value: "CULTURAL", label: "Cultural President", candidateRule: "Candidates are active students in the selected branches and cohort." },
-  { value: "SPORTS", label: "Sports President", candidateRule: "Candidates are active students in the selected branches and cohort." },
-  { value: "OTHER", label: "Other representative position", candidateRule: "Candidates are active students in the selected branches and cohort." },
+  { value: "PRESIDENT", label: "College President", candidateRule: "Candidates are chosen from Principal-selected CR/FR winners." },
+  { value: "JOINT_SECRETARY", label: "Joint Secretary", candidateRule: "Candidates are chosen from Principal-selected CR/FR winners." },
+  { value: "VICE_PRESIDENT", label: "Vice President", candidateRule: "Candidates are chosen from Principal-selected CR/FR winners." },
+  { value: "TECHNICAL", label: "Technical Secretary", candidateRule: "Candidates are chosen from Principal-selected CR/FR winners." },
+  { value: "CULTURAL", label: "Cultural President", candidateRule: "Candidates are chosen from Principal-selected CR/FR winners." },
+  { value: "SPORTS", label: "Sports President", candidateRule: "Candidates are chosen from Principal-selected CR/FR winners." },
+  { value: "OTHER", label: "Other representative position", candidateRule: "Candidates are chosen from Principal-selected CR/FR winners." },
 ];
 
 const ACADEMIC_YEARS = Array.from({ length: 27 }, (_, index) => 2022 + index);
@@ -132,12 +134,15 @@ const [emailResendIn, setEmailResendIn] = useState(0);
   const [principalElectionsLoading, setPrincipalElectionsLoading] = useState(false);
   const [selectedPrincipalElectionId, setSelectedPrincipalElectionId] = useState("");
   const [principalCandidates, setPrincipalCandidates] = useState([]);
-  const [principalCandidateUsn, setPrincipalCandidateUsn] = useState("");
+  const [principalCandidateSelectionId, setPrincipalCandidateSelectionId] = useState("");
   const [principalCandidateManifesto, setPrincipalCandidateManifesto] = useState("");
-  const [principalCandidateSymbolKey, setPrincipalCandidateSymbolKey] = useState("book");
-  const [candidateSymbols, setCandidateSymbols] = useState([]);
-  const [eligiblePrincipalCandidates, setEligiblePrincipalCandidates] = useState([]);
   const [principalResult, setPrincipalResult] = useState(null);
+  const [principalResults, setPrincipalResults] = useState({});
+  const [representativesElectionId, setRepresentativesElectionId] = useState("");
+  const [principalRepresentatives, setPrincipalRepresentatives] = useState([]);
+  const [selectedRepresentativeCandidateIds, setSelectedRepresentativeCandidateIds] = useState([]);
+  const [representativesLoading, setRepresentativesLoading] = useState(false);
+  const [representativesSaving, setRepresentativesSaving] = useState(false);
   const [branchBusyId, setBranchBusyId] = useState(null);
   const [hodAssignments, setHodAssignments] = useState([]);
   const [hodLoading, setHodLoading] = useState(false);
@@ -1043,39 +1048,18 @@ useEffect(() => {
 }, [currentUser, principalSection]);
 
   useEffect(() => {
-    if (currentUser?.role !== "PRINCIPAL" || principalSection !== "elections") {
+    if (
+      currentUser?.role !== "PRINCIPAL" ||
+      !["elections", "student-selection", "election-results"].includes(principalSection)
+    ) {
       return;
     }
-    void loadPrincipalElections();
-  }, [currentUser, principalSection]);
-
-  useEffect(() => {
-    if (currentUser?.role !== "PRINCIPAL") return;
-    let cancelled = false;
-    async function loadCandidateSymbols() {
-      try {
-        const response = await apiFetch(`${API_BASE}/candidate-symbols`, { credentials: "include" });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.message || "Could not load approved symbols.");
-        if (!cancelled) {
-          const symbols = Array.isArray(data.symbols) ? data.symbols : [];
-          setCandidateSymbols(symbols);
-          if (symbols.length) {
-            setPrincipalCandidateSymbolKey((current) => (
-              symbols.some((symbol) => symbol.key === current) ? current : symbols[0].key
-            ));
-          }
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setElectionMessage(error.message || "Could not load approved symbols.");
-          setElectionMessageType("error");
-        }
+    void loadPrincipalElections().then((elections) => {
+      if (principalSection === "election-results") {
+        void loadAllPrincipalResults(elections);
       }
-    }
-    void loadCandidateSymbols();
-    return () => { cancelled = true; };
-  }, [currentUser]);
+    });
+  }, [currentUser, principalSection]);
 
 // Load HOD-to-branch assignments only when the Principal opens HOD Management.
 useEffect(() => {
@@ -1248,33 +1232,120 @@ useEffect(() => {
         throw new Error(data.message || "Could not load college-wide elections.");
       }
       setPrincipalElections(Array.isArray(data.elections) ? data.elections : []);
+      return Array.isArray(data.elections) ? data.elections : [];
     } catch (error) {
       setElectionMessage(error.message || "Could not load college-wide elections.");
       setElectionMessageType("error");
+      return [];
     } finally {
       setPrincipalElectionsLoading(false);
     }
   }
 
+  async function loadPrincipalRepresentatives(electionId) {
+    if (!electionId) return [];
+    setRepresentativesLoading(true);
+    try {
+      const response = await apiFetch(
+        `${API_BASE}/principal/elections/${electionId}/representatives`,
+        { credentials: "include" }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || "Could not load official CR/FR winners.");
+      }
+      const representatives = Array.isArray(data.representatives) ? data.representatives : [];
+      setRepresentativesElectionId(String(electionId));
+      setPrincipalRepresentatives(representatives);
+      setSelectedRepresentativeCandidateIds(
+        representatives
+          .filter((representative) => representative.selected)
+          .map((representative) => representative.source_candidate_id)
+      );
+      return representatives;
+    } catch (error) {
+      setPrincipalRepresentatives([]);
+      setSelectedRepresentativeCandidateIds([]);
+      setElectionMessage(error.message || "Could not load official CR/FR winners.");
+      setElectionMessageType("error");
+      return [];
+    } finally {
+      setRepresentativesLoading(false);
+    }
+  }
+
+  const openRepresentativeSelection = async (electionId) => {
+    setPrincipalSection("student-selection");
+    setPrincipalResult(null);
+    await loadPrincipalRepresentatives(electionId);
+  };
+
+  const saveRepresentativeSelection = async () => {
+    if (!representativesElectionId) {
+      setElectionMessage("Choose a draft election first.");
+      setElectionMessageType("error");
+      return;
+    }
+    setRepresentativesSaving(true);
+    try {
+      const response = await apiFetch(
+        `${API_BASE}/principal/elections/${representativesElectionId}/representatives`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ source_candidate_ids: selectedRepresentativeCandidateIds }),
+        }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Could not save selected representatives.");
+      const representatives = Array.isArray(data.representatives) ? data.representatives : [];
+      setPrincipalRepresentatives(representatives);
+      setSelectedRepresentativeCandidateIds(
+        representatives
+          .filter((representative) => representative.selected)
+          .map((representative) => representative.source_candidate_id)
+      );
+      setElectionMessage(data.message || "Official CR/FR selections saved.");
+      setElectionMessageType("success");
+      await loadPrincipalElections();
+    } catch (error) {
+      setElectionMessage(error.message || "Could not save selected representatives.");
+      setElectionMessageType("error");
+    } finally {
+      setRepresentativesSaving(false);
+    }
+  };
+
   async function loadPrincipalCandidates(electionId) {
     setSelectedPrincipalElectionId(String(electionId));
     setPrincipalResult(null);
+    setPrincipalCandidateSelectionId("");
     try {
-      const [response, eligibleResponse] = await Promise.all([
+      const [response, representativesResponse] = await Promise.all([
         apiFetch(`${API_BASE}/principal/elections/${electionId}/candidates`, { credentials: "include" }),
-        apiFetch(`${API_BASE}/principal/elections/${electionId}/eligible-candidates`, { credentials: "include" }),
+        apiFetch(`${API_BASE}/principal/elections/${electionId}/representatives`, { credentials: "include" }),
       ]);
-      const [data, eligibleData] = await Promise.all([
+      const [data, representativesData] = await Promise.all([
         response.json().catch(() => ({})),
-        eligibleResponse.json().catch(() => ({})),
+        representativesResponse.json().catch(() => ({})),
       ]);
       if (!response.ok) throw new Error(data.message || "Could not load candidates.");
-      if (!eligibleResponse.ok) throw new Error(eligibleData.message || "Could not load eligible candidates.");
+      if (!representativesResponse.ok) throw new Error(representativesData.message || "Could not load selected representatives.");
       setPrincipalCandidates(Array.isArray(data.candidates) ? data.candidates : []);
-      setEligiblePrincipalCandidates(Array.isArray(eligibleData.candidates) ? eligibleData.candidates : []);
+      const representatives = Array.isArray(representativesData.representatives)
+        ? representativesData.representatives
+        : [];
+      setRepresentativesElectionId(String(electionId));
+      setPrincipalRepresentatives(representatives);
+      setSelectedRepresentativeCandidateIds(
+        representatives
+          .filter((representative) => representative.selected)
+          .map((representative) => representative.source_candidate_id)
+      );
     } catch (error) {
       setPrincipalCandidates([]);
-      setEligiblePrincipalCandidates([]);
+      setPrincipalRepresentatives([]);
       setElectionMessage(error.message || "Could not load candidates.");
       setElectionMessageType("error");
     }
@@ -1282,8 +1353,8 @@ useEffect(() => {
 
   const handlePrincipalCandidateSubmit = async (event) => {
     event.preventDefault();
-    if (!selectedPrincipalElectionId) {
-      setElectionMessage("Choose a draft election before registering a candidate.");
+    if (!selectedPrincipalElectionId || !principalCandidateSelectionId) {
+      setElectionMessage("Choose a saved Step 2 representative before registering a candidate.");
       setElectionMessageType("error");
       return;
     }
@@ -1295,17 +1366,15 @@ useEffect(() => {
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
-            usn: principalCandidateUsn.trim().toUpperCase(),
+            selection_id: Number(principalCandidateSelectionId),
             manifesto: principalCandidateManifesto,
-            symbol_key: principalCandidateSymbolKey,
           }),
         }
       );
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Could not register the candidate.");
-      setPrincipalCandidateUsn("");
+      setPrincipalCandidateSelectionId("");
       setPrincipalCandidateManifesto("");
-      setPrincipalCandidateSymbolKey(candidateSymbols[0]?.key || "book");
       setElectionMessage(data.message || "Candidate registered successfully.");
       setElectionMessageType("success");
       await Promise.all([
@@ -1314,6 +1383,24 @@ useEffect(() => {
       ]);
     } catch (error) {
       setElectionMessage(error.message || "Could not register the candidate.");
+      setElectionMessageType("error");
+    }
+  };
+
+  const deletePrincipalCandidate = async (candidateId) => {
+    if (!selectedPrincipalElectionId) return;
+    try {
+      const response = await apiFetch(
+        `${API_BASE}/principal/elections/${selectedPrincipalElectionId}/candidates/${candidateId}`,
+        { method: "DELETE", credentials: "include" }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Could not remove the candidate.");
+      setElectionMessage(data.message || "Candidate assignment removed.");
+      setElectionMessageType("success");
+      await Promise.all([loadPrincipalCandidates(selectedPrincipalElectionId), loadPrincipalElections()]);
+    } catch (error) {
+      setElectionMessage(error.message || "Could not remove the candidate.");
       setElectionMessageType("error");
     }
   };
@@ -1367,12 +1454,33 @@ useEffect(() => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Could not load results.");
       setPrincipalResult(data.result || null);
+      setPrincipalResults((current) => ({ ...current, [electionId]: data.result || null }));
       setSelectedPrincipalElectionId(String(electionId));
     } catch (error) {
       setPrincipalResult(null);
       setElectionMessage(error.message || "Could not load results.");
       setElectionMessageType("error");
     }
+  };
+
+  const loadAllPrincipalResults = async (elections) => {
+    const closed = elections.filter((election) => election.status === "CLOSED");
+    const results = await Promise.allSettled(
+      closed.map(async (election) => {
+        const response = await apiFetch(
+          `${API_BASE}/principal/elections/${election.id}/results`,
+          { credentials: "include" }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Could not load results.");
+        return [election.id, data.result || null];
+      })
+    );
+    setPrincipalResults(Object.fromEntries(
+      results
+        .filter((result) => result.status === "fulfilled")
+        .map((result) => result.value)
+    ));
   };
 
   // Open the Forgot Password form.
@@ -1989,6 +2097,8 @@ const registeredBranchCount = dashboardBranches.length;
       { id: "branches", label: "Manage Branches", icon: "⌂" },
       { id: "hods", label: "HOD Management", icon: "♙" },
       { id: "elections", label: "Conduct Elections", icon: "◷" },
+      { id: "student-selection", label: "Student Selection", icon: "♧" },
+      { id: "election-results", label: "Election Results", icon: "▥" },
       { id: "settings", label: "Settings", icon: "⚙" },
     ];
 
@@ -1999,7 +2109,9 @@ const registeredBranchCount = dashboardBranches.length;
       overview: "A clear summary of college branches, students and elections.",
       branches: "Register and maintain the college departments.",
       hods: "Register department heads and manage branch access.",
-      elections: "Set up a college-wide election and choose eligible departments.",
+      elections: "Create a draft, then assign selected representatives to the next-level ballot.",
+      "student-selection": "Select official CR and FR winners for a specific draft election.",
+      "election-results": "Review official results from closed college-wide elections.",
       settings: "Manage your account preferences.",
     };
 
@@ -2540,11 +2652,17 @@ const registeredBranchCount = dashboardBranches.length;
 
               {principalSection === "elections" && (
                 <div className="principal-election-page">
+                  <ol className="principal-workflow-progress" aria-label="College election workflow">
+                    <li className="is-current"><span>1</span><div><strong>Conduct Election</strong><small>Create draft</small></div></li>
+                    <li><span>2</span><div><strong>Student Selection</strong><small>Choose CR/FR winners</small></div></li>
+                    <li><span>3</span><div><strong>Conduct Election</strong><small>Assign and publish</small></div></li>
+                    <li><span>4</span><div><strong>Election Results</strong><small>Official outcomes</small></div></li>
+                  </ol>
                   <section className="principal-panel principal-election-panel">
                     <div className="principal-election-panel-heading">
-                      <span className="principal-section-kicker">COLLEGE-WIDE ELECTION</span>
-                      <h2>Election details</h2>
-                      <p>Set the election title, choose participating departments and define the voting duration.</p>
+                      <span className="principal-section-kicker">STEP 1 · CONDUCT ELECTION</span>
+                      <h2>Create election draft</h2>
+                      <p>Set the position, voter cohort, participating departments and voting duration.</p>
                     </div>
 
                     <form className="principal-election-form" onSubmit={handleCreateElection}>
@@ -2722,9 +2840,9 @@ const registeredBranchCount = dashboardBranches.length;
                   <section className="principal-panel principal-election-management-panel">
                     <div className="principal-election-panel-heading">
                       <div>
-                        <span className="principal-section-kicker">ELECTION OVERSIGHT</span>
-                        <h2>College-wide elections</h2>
-                        <p>Register and review eligible candidates before opening voting. Results appear only after closure.</p>
+                        <span className="principal-section-kicker">STEP 3 · CONDUCT ELECTION</span>
+                        <h2>Assign and publish candidates</h2>
+                        <p>Only representatives saved in Step 2 can be assigned. Their original CR/FR symbols are retained.</p>
                       </div>
                     </div>
 
@@ -2747,8 +2865,16 @@ const registeredBranchCount = dashboardBranches.length;
                               </p>
                             </div>
                             <div className="principal-row-actions">
+                              {election.status === "DRAFT" && (
+                                <button
+                                  type="button"
+                                  onClick={() => void openRepresentativeSelection(election.id)}
+                                >
+                                  Step 2 selection
+                                </button>
+                              )}
                               <button type="button" onClick={() => loadPrincipalCandidates(election.id)}>
-                                Candidates
+                                {election.status === "DRAFT" ? "Step 3 candidates" : "Review candidates"}
                               </button>
                               {election.status === "DRAFT" && (
                                 <button
@@ -2783,69 +2909,50 @@ const registeredBranchCount = dashboardBranches.length;
                       const selectedElection = principalElections.find(
                         (item) => String(item.id) === selectedPrincipalElectionId
                       );
+                      const savedRepresentatives = principalRepresentatives.filter(
+                        (representative) => representative.selected && representative.selection_id
+                      );
+                      const assignedSelectionIds = new Set(
+                        principalCandidates.map((candidate) => candidate.selection_id)
+                      );
                       return (
                         <div className="principal-election-candidate-workspace">
-                          <h3>
-                            Candidates{selectedElection ? ` — ${selectedElection.title}` : ""}
-                          </h3>
+                          <div className="principal-workspace-heading">
+                            <div>
+                              <span className="principal-section-kicker">DRAFT REVIEW</span>
+                              <h3>Candidates{selectedElection ? ` — ${selectedElection.title}` : ""}</h3>
+                            </div>
+                            {selectedElection?.status === "DRAFT" && (
+                              <button type="button" className="principal-secondary-button" onClick={() => void openRepresentativeSelection(selectedElection.id)}>
+                                Edit Step 2 selection
+                              </button>
+                            )}
+                          </div>
                           {selectedElection?.status === "DRAFT" && (
                             <>
-                            {selectedElection.candidate_eligibility === "CR_WINNER" && (
-                              <section className="principal-cr-shortlist" aria-labelledby="principal-cr-shortlist-title">
-                                <div>
-                                  <h4 id="principal-cr-shortlist-title">Elected CRs in selected branches</h4>
-                                  <p>Select an elected CR to fill the candidate field. Their closed CR-election symbol is shown for identification; choose a unique symbol for this President election below.</p>
-                                </div>
-                                {eligiblePrincipalCandidates.length === 0 ? (
-                                  <p className="principal-election-eligibility-note">No elected CR matches this election’s selected branches and cohort yet.</p>
-                                ) : (
-                                  <div className="principal-cr-shortlist-grid">
-                                    {eligiblePrincipalCandidates.map((candidate) => (
-                                      <button
-                                        key={`${candidate.branch}-${candidate.usn}`}
-                                        type="button"
-                                        className={principalCandidateUsn === candidate.usn ? "selected" : ""}
-                                        onClick={() => setPrincipalCandidateUsn(candidate.usn)}
-                                      >
-                                        <strong>{candidate.name}</strong>
-                                        <span>{candidate.usn} · {candidate.branch}</span>
-                                        <small>
-                                          {candidate.representative_symbol?.glyph || "◌"}
-                                          {" "}{candidate.representative_symbol?.label || "CR symbol not recorded"}
-                                        </small>
-                                      </button>
-                                    ))}
-                                  </div>
-                                )}
-                              </section>
-                            )}
                             <form className="principal-election-form" onSubmit={handlePrincipalCandidateSubmit}>
                               <div className="principal-election-fields">
-                                <div className="principal-election-field">
-                                  <label htmlFor="principalCandidateUsn">Eligible candidate USN</label>
-                                  <input
-                                    id="principalCandidateUsn"
-                                    value={principalCandidateUsn}
-                                    onChange={(event) => setPrincipalCandidateUsn(event.target.value.toUpperCase())}
-                                    maxLength={10}
-                                    pattern="[0-9][Uu][Bb][0-9]{2}[A-Za-z]{2}[0-9]{3}"
-                                    placeholder="4UB23CS026"
-                                    list="principalEligibleCandidateUsns"
-                                    required
-                                  />
-                                  <datalist id="principalEligibleCandidateUsns">
-                                    {eligiblePrincipalCandidates.map((candidate) => <option key={`${candidate.branch}-${candidate.usn}`} value={candidate.usn}>{candidate.name} · {candidate.branch}</option>)}
-                                  </datalist>
-                                </div>
-                                <div className="principal-election-field">
-                                  <label htmlFor="principalCandidateSymbol">Election symbol</label>
+                                <div className="principal-election-field principal-election-title-field">
+                                  <label htmlFor="principalCandidateSelection">Saved Step 2 representative</label>
                                   <select
-                                    id="principalCandidateSymbol"
-                                    value={principalCandidateSymbolKey}
-                                    onChange={(event) => setPrincipalCandidateSymbolKey(event.target.value)}
+                                    id="principalCandidateSelection"
+                                    value={principalCandidateSelectionId}
+                                    onChange={(event) => setPrincipalCandidateSelectionId(event.target.value)}
                                     required
+                                    disabled={savedRepresentatives.length === 0}
                                   >
-                                    {candidateSymbols.map((symbol) => <option key={symbol.key} value={symbol.key}>{symbol.glyph} {symbol.label}</option>)}
+                                    <option value="">
+                                      {savedRepresentatives.length ? "Select a saved representative" : "No Step 2 representatives saved"}
+                                    </option>
+                                    {savedRepresentatives.map((representative) => (
+                                      <option
+                                        key={representative.selection_id}
+                                        value={representative.selection_id}
+                                        disabled={assignedSelectionIds.has(representative.selection_id)}
+                                      >
+                                        {representative.name} · {representative.usn} · {representative.elected_position} · {representative.symbol?.glyph || "◌"}
+                                      </option>
+                                    ))}
                                   </select>
                                 </div>
                                 <div className="principal-election-field">
@@ -2858,8 +2965,8 @@ const registeredBranchCount = dashboardBranches.length;
                                   />
                                 </div>
                               </div>
-                              <p className="principal-election-eligibility-note">{selectedElection?.candidate_eligibility_label || "Only students eligible under this election's policy are available."} {eligiblePrincipalCandidates.length} eligible candidate(s) found.</p>
-                              <button type="submit" className="principal-primary-button" disabled={!candidateSymbols.length}>Register candidate</button>
+                              <p className="principal-election-eligibility-note">{savedRepresentatives.length} saved representative(s) available. The recorded CR/FR election symbol will be used on this ballot.</p>
+                              <button type="submit" className="principal-primary-button" disabled={!savedRepresentatives.length || !principalCandidateSelectionId}>Assign candidate</button>
                             </form>
                             </>
                           )}
@@ -2879,6 +2986,7 @@ const registeredBranchCount = dashboardBranches.length;
                                     <div className="principal-row-actions">
                                       <button type="button" onClick={() => reviewPrincipalCandidate(candidate.id, "approve")}>Approve</button>
                                       <button type="button" className="danger" onClick={() => reviewPrincipalCandidate(candidate.id, "reject")}>Reject</button>
+                                      <button type="button" className="danger" onClick={() => deletePrincipalCandidate(candidate.id)}>Remove</button>
                                     </div>
                                   )}
                                 </article>
@@ -2909,7 +3017,144 @@ const registeredBranchCount = dashboardBranches.length;
                 </div>
               )}
 
-             
+              {principalSection === "student-selection" && (
+                <div className="principal-election-page">
+                  <ol className="principal-workflow-progress" aria-label="College election workflow">
+                    <li><span>1</span><div><strong>Conduct Election</strong><small>Draft created</small></div></li>
+                    <li className="is-current"><span>2</span><div><strong>Student Selection</strong><small>Choose CR/FR winners</small></div></li>
+                    <li><span>3</span><div><strong>Conduct Election</strong><small>Assign and publish</small></div></li>
+                    <li><span>4</span><div><strong>Election Results</strong><small>Official outcomes</small></div></li>
+                  </ol>
+                  <section className="principal-panel principal-selection-panel">
+                    <div className="principal-election-panel-heading">
+                      <div>
+                        <span className="principal-section-kicker">STEP 2 · STUDENT SELECTION</span>
+                        <h2>Select official representatives</h2>
+                        <p>Only declared winners of closed CR and FR elections in this draft’s participating branches are shown.</p>
+                      </div>
+                      <div className="principal-selection-control">
+                        <label htmlFor="representativeElection">Draft election</label>
+                        <select
+                          id="representativeElection"
+                          value={representativesElectionId}
+                          onChange={(event) => void loadPrincipalRepresentatives(event.target.value)}
+                        >
+                          <option value="">Choose a draft election</option>
+                          {principalElections.filter((election) => election.status === "DRAFT").map((election) => (
+                            <option key={election.id} value={election.id}>{election.position_label} — {election.title}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {principalElectionsLoading ? <p>Loading election drafts…</p> : principalElections.filter((election) => election.status === "DRAFT").length === 0 ? (
+                      <div className="principal-election-empty-state">
+                        <p>Create a college-wide election draft before selecting official representatives.</p>
+                        <button type="button" className="principal-primary-button" onClick={() => setPrincipalSection("elections")}>Create draft</button>
+                      </div>
+                    ) : !representativesElectionId ? (
+                      <div className="principal-selection-empty">Choose a draft to review its official CR and FR winners.</div>
+                    ) : representativesLoading ? <p>Loading official CR/FR winners…</p> : principalRepresentatives.length === 0 ? (
+                      <div className="principal-selection-empty">No official CR or FR winners match this draft’s participating branches yet.</div>
+                    ) : (
+                      <>
+                        <div className="principal-selection-toolbar">
+                          <strong>{selectedRepresentativeCandidateIds.length} selected</strong>
+                          <span>{principalRepresentatives.length} official winner(s) available</span>
+                          <button type="button" onClick={() => setSelectedRepresentativeCandidateIds(principalRepresentatives.map((item) => item.source_candidate_id))}>Select all</button>
+                          <button type="button" onClick={() => setSelectedRepresentativeCandidateIds([])}>Clear</button>
+                        </div>
+                        <div className="principal-representative-grid">
+                          {principalRepresentatives.map((representative) => {
+                            const selected = selectedRepresentativeCandidateIds.includes(representative.source_candidate_id);
+                            return <label className={`principal-representative-card ${selected ? "is-selected" : ""}`} key={representative.source_candidate_id}>
+                              <input
+                                type="checkbox"
+                                checked={selected}
+                                onChange={(event) => setSelectedRepresentativeCandidateIds((current) => (
+                                  event.target.checked
+                                    ? [...current, representative.source_candidate_id]
+                                    : current.filter((id) => id !== representative.source_candidate_id)
+                                ))}
+                              />
+                              <span className="principal-representative-symbol" title={representative.symbol?.label || "Election symbol"}>{representative.symbol?.glyph || "◌"}</span>
+                              <span className="principal-representative-details">
+                                <strong>{representative.name}</strong>
+                                <small>{representative.usn} · {representative.branch}</small>
+                                <em>{representative.elected_position} · {representative.symbol?.label || "Recorded symbol"}</em>
+                              </span>
+                              <span className={`principal-selection-state ${selected ? "is-selected" : ""}`}>{selected ? "Selected" : "Unselected"}</span>
+                            </label>;
+                          })}
+                        </div>
+                        <div className="principal-selection-footer">
+                          <p>Selections are saved to this draft and can be changed until the next-level election is published.</p>
+                          <div>
+                            <button type="button" className="principal-secondary-button" onClick={() => { setPrincipalSection("elections"); void loadPrincipalCandidates(representativesElectionId); }}>Continue to Step 3</button>
+                            <button type="button" className="principal-primary-button" disabled={representativesSaving} onClick={() => void saveRepresentativeSelection()}>{representativesSaving ? "Saving…" : "Save selection"}</button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {principalSection === "election-results" && (
+                <div className="principal-election-page">
+                  <ol className="principal-workflow-progress" aria-label="College election workflow">
+                    <li><span>1</span><div><strong>Conduct Election</strong><small>Draft created</small></div></li>
+                    <li><span>2</span><div><strong>Student Selection</strong><small>Representatives chosen</small></div></li>
+                    <li><span>3</span><div><strong>Conduct Election</strong><small>Ballot closed</small></div></li>
+                    <li className="is-current"><span>4</span><div><strong>Election Results</strong><small>Official outcomes</small></div></li>
+                  </ol>
+                  <section className="principal-panel principal-results-panel">
+                    <div className="principal-election-panel-heading">
+                      <div>
+                        <span className="principal-section-kicker">STEP 4 · ELECTION RESULTS</span>
+                        <h2>Official election results</h2>
+                        <p>Closed college-wide elections only. Results contain aggregate ballot totals and no voter identities.</p>
+                      </div>
+                      <button type="button" className="principal-secondary-button" onClick={() => void loadPrincipalElections().then(loadAllPrincipalResults)}>Refresh</button>
+                    </div>
+                    {principalElectionsLoading ? <p>Loading official results…</p> : principalElections.filter((election) => election.status === "CLOSED").length === 0 ? (
+                      <div className="principal-selection-empty">No college-wide elections have closed yet.</div>
+                    ) : <div className="principal-results-list">
+                      {principalElections.filter((election) => election.status === "CLOSED").map((election) => {
+                        const result = principalResults[election.id];
+                        return <article className="principal-result-card" key={election.id}>
+                          <header>
+                            <div>
+                              <span className="principal-status-badge is-closed">Closed</span>
+                              <h3>{election.position_label || election.title}</h3>
+                              <p>{election.title} · {election.participation_count}/{election.eligible_voters} participation records</p>
+                            </div>
+                            {!result && <button type="button" onClick={() => loadPrincipalResult(election.id)}>Load result</button>}
+                          </header>
+                          {result ? <>
+                            <div className="principal-result-summary">
+                              <div><span>OFFICIAL OUTCOME</span><strong>{result.is_tie ? "Tie declared" : result.winners?.[0]?.name || "No declared winner"}</strong></div>
+                              <div><span>TURNOUT</span><strong>{result.turnout_percentage}%</strong></div>
+                              <div><span>BALLOTS</span><strong>{result.ballot_count}</strong></div>
+                            </div>
+                            <div className="principal-result-table" role="table" aria-label={`Results for ${election.title}`}>
+                              <div className="principal-result-row principal-result-row--head" role="row"><span>Candidate</span><span>Symbol</span><span>Votes</span><span>Share</span><span>Result</span></div>
+                              {(result.candidates || []).map((candidate) => <div className="principal-result-row" role="row" key={candidate.id}>
+                                <span><strong>{candidate.name}</strong><small>{candidate.usn}</small></span>
+                                <span>{candidate.symbol?.glyph || "◌"} {candidate.symbol?.label || "—"}</span>
+                                <span>{candidate.vote_count}</span>
+                                <span>{candidate.vote_percentage}%</span>
+                                <span className={candidate.is_winner ? "principal-winner-state" : ""}>{candidate.winner_status === "TIED" ? "Tied winner" : candidate.is_winner ? "Winner" : "—"}</span>
+                              </div>)}
+                            </div>
+                          </> : <p className="principal-selection-empty">Official result data is not available yet.</p>}
+                        </article>;
+                      })}
+                    </div>}
+                  </section>
+                </div>
+              )}
+
 {principalSection === "settings" && (
   <section className="principal-settings-page">
     <div className="principal-settings-header">
