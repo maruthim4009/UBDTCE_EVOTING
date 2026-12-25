@@ -4679,6 +4679,21 @@ def add_principal_election_candidate(election_id):
                         "status": "error",
                         "message": "Choose a current official representative from Step 2.",
                     }), 409
+                # A stored selection is necessary but not sufficient: verify
+                # it still resolves to a declared CR/FR winner while the
+                # draft is locked. This prevents a stale or manually altered
+                # selection from becoming a college-ballot candidate.
+                official_sources = {
+                    (row[0], row[1], row[2])
+                    for row in _principal_eligible_candidates(
+                        cur, election_id, election[3]
+                    )
+                }
+                if (student[5], student[6], student[0]) not in official_sources:
+                    return jsonify({
+                        "status": "error",
+                        "message": "The saved student is no longer an official CR/FR winner for this election.",
+                    }), 409
                 source_symbol_key = student[4]
                 if not valid_candidate_symbol(source_symbol_key):
                     return jsonify({
@@ -4847,7 +4862,25 @@ def start_principal_election(election_id):
                         "message": "At least two approved candidates are required to start the election.",
                     }), 409
                 cur.execute("""
-                    WITH source_totals AS (
+                    WITH declared_winners AS (
+                        SELECT official_winner.candidate_id,
+                               official_winner.election_id,
+                               source.symbol_key,
+                               source_student.branch_id
+                        FROM election_official_winners official_winner
+                        JOIN candidates source
+                          ON source.id = official_winner.candidate_id
+                         AND source.election_id = official_winner.election_id
+                        JOIN elections source_election
+                          ON source_election.id = source.election_id
+                        JOIN students source_student ON source_student.id = source.student_id
+                        WHERE official_winner.winner_status IN ('WINNER', 'TIED')
+                          AND source_election.election_type IN ('CR', 'FR')
+                          AND source_election.branch_id IS NOT NULL
+                          AND source_election.status = 'CLOSED'
+                          AND source.is_approved = TRUE
+                          AND source.review_status = 'APPROVED'
+                    ), legacy_candidate_totals AS (
                         SELECT source.id AS candidate_id,
                                source.election_id,
                                source.symbol_key,
@@ -4866,16 +4899,26 @@ def start_principal_election(election_id):
                           AND source_election.status = 'CLOSED'
                           AND source.is_approved = TRUE
                           AND source.review_status = 'APPROVED'
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM election_official_winners declared
+                              WHERE declared.election_id = source.election_id
+                          )
                         GROUP BY source.id, source.election_id, source.symbol_key,
                                  source_student.branch_id
-                    ), official_sources AS (
-                        SELECT totals.*
-                        FROM source_totals totals
+                    ), legacy_winners AS (
+                        SELECT totals.candidate_id, totals.election_id,
+                               totals.symbol_key, totals.branch_id
+                        FROM legacy_candidate_totals totals
                         WHERE totals.vote_count = (
                             SELECT MAX(peer.vote_count)
-                            FROM source_totals peer
+                            FROM legacy_candidate_totals peer
                             WHERE peer.election_id = totals.election_id
                         )
+                    ), official_sources AS (
+                        SELECT * FROM declared_winners
+                        UNION ALL
+                        SELECT * FROM legacy_winners
                     )
                     SELECT COUNT(*)
                     FROM candidates college_candidate

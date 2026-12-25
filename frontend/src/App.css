@@ -7525,6 +7525,90 @@ a:focus-visible {
   box-shadow: 0 0 0 2px rgba(45, 99, 143, 0.09);
 }
 
+.principal-app-shell .principal-election-management-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.principal-app-shell .principal-election-existing-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px;
+}
+
+.principal-app-shell .principal-election-existing-card > div:first-child {
+  min-width: 0;
+}
+
+.principal-app-shell .principal-election-existing-card h3,
+.principal-app-shell .principal-election-existing-card p {
+  margin: 0;
+}
+
+.principal-app-shell .principal-election-existing-card h3 {
+  color: #1b3856;
+  font-size: 14px;
+}
+
+.principal-app-shell .principal-election-existing-card p {
+  margin-top: 4px;
+  color: #6e8093;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.principal-app-shell .principal-election-candidate-workspace {
+  padding: 16px;
+  border: 1px solid #dce5ee;
+  border-radius: 9px;
+  background: #fbfcfe;
+}
+
+.principal-app-shell .principal-workspace-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.principal-app-shell .principal-workspace-heading h3 {
+  margin: 3px 0 0;
+  color: #1b3856;
+  font-size: 15px;
+}
+
+.principal-app-shell .principal-election-candidate-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+}
+
+.principal-app-shell .principal-election-candidate-card > div:first-child {
+  min-width: 0;
+}
+
+.principal-app-shell .principal-election-candidate-card strong,
+.principal-app-shell .principal-election-candidate-card p {
+  margin: 0;
+}
+
+.principal-app-shell .principal-election-candidate-card strong {
+  color: #1d3957;
+  font-size: 12px;
+}
+
+.principal-app-shell .principal-election-candidate-card p {
+  margin-top: 3px;
+  color: #6c7f93;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .principal-app-shell .principal-status-badge {
   display: inline-flex;
   align-items: center;
@@ -7544,6 +7628,12 @@ a:focus-visible {
   border-color: #ead7ac;
   background: #fff9ea;
   color: #856320;
+}
+
+.principal-app-shell .principal-status-badge.is-ready {
+  border-color: #b9d8e8;
+  background: #eef8fd;
+  color: #1c5b84;
 }
 
 .principal-app-shell .principal-status-badge.is-open {
@@ -7576,6 +7666,13 @@ a:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.principal-app-shell .principal-draft-row .principal-status-badge {
+  display: inline-flex;
+  margin: 0 0 6px;
+  overflow: visible;
+  white-space: normal;
 }
 
 .principal-app-shell .principal-draft-row strong {
@@ -7949,6 +8046,8 @@ a:focus-visible {
   .principal-app-shell .principal-selection-panel .principal-election-panel-heading,
   .principal-app-shell .principal-election-management-panel .principal-election-panel-heading,
   .principal-app-shell .principal-draft-row,
+  .principal-app-shell .principal-election-existing-card,
+  .principal-app-shell .principal-election-candidate-card,
   .principal-app-shell .principal-selection-footer,
   .principal-app-shell .principal-result-card > header {
     align-items: stretch;
@@ -7962,6 +8061,11 @@ a:focus-visible {
   .principal-app-shell .principal-conduct-control {
     min-width: 0;
     width: 100%;
+  }
+
+  .principal-app-shell .principal-workspace-heading {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .principal-app-shell .principal-election-feedback {
