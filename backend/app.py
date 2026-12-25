@@ -4415,6 +4415,9 @@ def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
          AND source.election_id = official_winner.election_id
         JOIN elections source_election ON source_election.id = source.election_id
         JOIN accounts source_hod ON source_hod.id = source_election.created_by
+        JOIN hod_assignments source_hod_assignment
+          ON source_hod_assignment.account_id = source_hod.id
+         AND source_hod_assignment.branch_id = source_election.branch_id
         JOIN students s ON s.id = source.student_id
         JOIN accounts a ON a.id = s.account_id
         JOIN branches b ON b.id = s.branch_id
@@ -4425,7 +4428,7 @@ def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
           AND source_election.status = 'CLOSED'
           AND source_election.branch_id = s.branch_id
           AND source_hod.role = 'HOD'
-          AND official_winner.winner_status = 'WINNER'
+          AND official_winner.winner_status IN ('WINNER', 'TIED')
           AND source.is_approved = TRUE
           AND source.review_status = 'APPROVED'
           AND (%s::text IS NULL OR UPPER(s.usn) = %s)

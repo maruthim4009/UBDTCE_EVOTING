@@ -577,6 +577,22 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
             ).status_code,
             409,
         )
+        assigned_president = principal.get(
+            f"/api/principal/elections/{president_id}/candidates",
+            headers=headers,
+        )
+        self.assertEqual(assigned_president.status_code, 200)
+        self.assertEqual(
+            {candidate["id"] for candidate in assigned_president.get_json()["candidates"]},
+            {candidate["id"] for candidate in president_candidates},
+        )
+        self.assertEqual(
+            {
+                candidate["selection_id"]
+                for candidate in assigned_president.get_json()["candidates"]
+            },
+            set(president_selections.values()),
+        )
         for candidate in president_candidates:
             self.assertEqual(
                 principal.post(
@@ -596,6 +612,32 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
         self.assertEqual(joint_candidate_response.status_code, 201)
         joint_candidate = joint_candidate_response.get_json()["candidate"]
         self.assertIn(joint_candidate["symbol_key"], {"book", "compass"})
+        with psycopg.connect(self.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT symbol_key, preserved_symbol_key
+                    FROM candidates
+                    WHERE election_id = %s
+                    ORDER BY id;
+                    """,
+                    (president_id,),
+                )
+                self.assertEqual(
+                    set(cur.fetchall()),
+                    {(None, "book"), (None, "compass")},
+                )
+                cur.execute(
+                    """
+                    SELECT symbol_key, preserved_symbol_key
+                    FROM candidates
+                    WHERE election_id = %s;
+                    """,
+                    (joint_id,),
+                )
+                self.assertEqual(
+                    cur.fetchone(), (None, joint_candidate["symbol_key"])
+                )
         self.assertEqual(
             principal.post(
                 f"/api/principal/elections/{joint_id}/candidates/{joint_candidate['id']}/approve",

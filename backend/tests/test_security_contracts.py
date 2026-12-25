@@ -403,12 +403,21 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
 
     def test_principal_selection_requires_a_declared_hod_winner(self):
         source = inspect.getsource(_principal_eligible_candidates)
-        self.assertIn("official_winner.winner_status = 'WINNER'", source)
+        self.assertIn("official_winner.winner_status IN ('WINNER', 'TIED')", source)
         self.assertIn("source_election.branch_id = s.branch_id", source)
         self.assertIn("source_hod.role = 'HOD'", source)
+        self.assertIn("hod_assignments source_hod_assignment", source)
         self.assertIn("election_eligible_branches", source)
         self.assertNotIn("legacy_candidate_totals", source)
         self.assertNotIn("legacy_winners", source)
+
+    def test_hod_results_load_the_first_closed_election_when_opened(self):
+        root = Path(__file__).resolve().parents[2]
+        hod_dashboard = (root / "frontend" / "src" / "HODDashboard.jsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("const firstClosedElection = nextElections.find(", hod_dashboard)
+        self.assertIn("await loadResult(firstClosedElection.id)", hod_dashboard)
 
     def test_principal_selection_continuation_is_checked_server_side(self):
         source = inspect.getsource(continue_principal_representative_selection)

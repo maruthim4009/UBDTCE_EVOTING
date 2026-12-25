@@ -302,8 +302,10 @@ export default function HODDashboard({ currentUser, onLogout }) {
       const nextElections = Array.isArray(data.elections) ? data.elections : [];
       setElections(nextElections);
       if (!selectedElectionId && nextElections.length) setSelectedElectionId(String(nextElections[0].id));
+      return nextElections;
     } catch (error) {
       setElectionError(error.message || "Could not load elections.");
+      return [];
     } finally {
       setElectionsLoading(false);
     }
@@ -451,15 +453,24 @@ export default function HODDashboard({ currentUser, onLogout }) {
   }
 
   function changePage(page) {
-  setActivePage(page);
-  setSidebarOpen(false);
-  setStudentMessage("");
-  setStudentError("");
+    setActivePage(page);
+    setSidebarOpen(false);
+    setStudentMessage("");
+    setStudentError("");
 
-  if (page === "elections" || page === "candidates" || page === "results") {
-    loadHodElections();
+    if (page === "elections" || page === "candidates" || page === "results") {
+      void (async () => {
+        const nextElections = await loadHodElections();
+        if (page === "results") {
+          const firstClosedElection = nextElections.find(
+            (election) => election.status === "CLOSED"
+          );
+          setResult(null);
+          if (firstClosedElection) await loadResult(firstClosedElection.id);
+        }
+      })();
+    }
   }
-}
 
   function updateStudentForm(event) {
     const { name, value } = event.target;
