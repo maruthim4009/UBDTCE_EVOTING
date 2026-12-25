@@ -2379,6 +2379,7 @@ def login():
         session["account_id"] = account[0]
         session["email"] = email if email else account[1]
         session["role"] = account[2]
+        session["full_name"] = account[4] or ""
 
         return jsonify({
             "status": "ok",
@@ -2397,6 +2398,28 @@ def login():
             "status": "error",
             "message": "Login service is temporarily unavailable."
         }), 503
+
+
+# ------------------------------------------
+# AUTHENTICATION: RESTORE CURRENT SESSION
+# ------------------------------------------
+@app.get("/api/auth/session")
+@limiter.limit("60 per minute")
+def current_auth_session():
+    """Return the existing authenticated session without a database mutation."""
+    account_id = session.get("account_id")
+    role = session.get("role")
+    if not account_id or role not in {"PRINCIPAL", "HOD", "STUDENT"}:
+        return jsonify({"status": "error", "message": "No active session."}), 401
+
+    return jsonify({
+        "status": "ok",
+        "user": {
+            "email": session.get("email", ""),
+            "role": role,
+            "full_name": session.get("full_name", ""),
+        },
+    }), 200
 
 
 # ------------------------------------------
@@ -4367,58 +4390,17 @@ def list_principal_election_candidates(election_id):
 def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
     """Return the official CR/FR winners available for Principal selection.
 
-    The primary source is the persisted declaration written when the HOD
-    election closes, rather than a client flag or mere candidate registration.
-    For a historic closed election that predates those declarations, a
-    read-only aggregate fallback preserves the same official-winner rule
-    without changing any existing database record. Tied winners remain
-    eligible in both paths.
+    A row is selectable only when the HOD election has a persisted official
+    WINNER declaration.  A closed election's raw ballot totals (or a
+    registered candidate) are not a declaration and must never make a student
+    eligible for a college-wide draft.
     """
     policy = COLLEGE_ELECTION_POLICIES[election_type]
     winner_types = list(policy["winner_types"])
     cur.execute("""
-        WITH declared_winners AS (
-            SELECT official_winner.candidate_id AS source_candidate_id,
-                   official_winner.election_id AS source_election_id,
-                   official_winner.vote_count
-            FROM election_official_winners official_winner
-            WHERE official_winner.winner_status IN ('WINNER', 'TIED')
-        ), legacy_candidate_totals AS (
-            SELECT source.id AS source_candidate_id,
-                   source.election_id AS source_election_id,
-                   COUNT(ballot.id)::integer AS vote_count
-            FROM candidates source
-            JOIN elections source_election ON source_election.id = source.election_id
-            LEFT JOIN ballots ballot
-              ON ballot.election_id = source.election_id
-             AND ballot.candidate_id = source.id
-            WHERE source_election.election_type = ANY(%s::text[])
-              AND source_election.branch_id IS NOT NULL
-              AND source_election.status = 'CLOSED'
-              AND source.is_approved = TRUE
-              AND source.review_status = 'APPROVED'
-              AND NOT EXISTS (
-                  SELECT 1
-                  FROM election_official_winners declared
-                  WHERE declared.election_id = source.election_id
-              )
-            GROUP BY source.id, source.election_id
-        ), legacy_winners AS (
-            SELECT totals.*
-            FROM legacy_candidate_totals totals
-            WHERE totals.vote_count = (
-                SELECT MAX(peer.vote_count)
-                FROM legacy_candidate_totals peer
-                WHERE peer.source_election_id = totals.source_election_id
-            )
-        ), official_sources AS (
-            SELECT * FROM declared_winners
-            UNION ALL
-            SELECT * FROM legacy_winners
-        )
         SELECT
-            official_sources.source_candidate_id,
-            official_sources.source_election_id,
+            official_winner.candidate_id,
+            official_winner.election_id,
             s.id,
             s.full_name,
             s.usn,
@@ -4426,12 +4408,13 @@ def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
             source.symbol_key,
             source_election.election_type,
             source_election.title,
-            official_sources.vote_count
-        FROM official_sources
+            official_winner.vote_count
+        FROM election_official_winners official_winner
         JOIN candidates source
-          ON source.id = official_sources.source_candidate_id
-         AND source.election_id = official_sources.source_election_id
+          ON source.id = official_winner.candidate_id
+         AND source.election_id = official_winner.election_id
         JOIN elections source_election ON source_election.id = source.election_id
+        JOIN accounts source_hod ON source_hod.id = source_election.created_by
         JOIN students s ON s.id = source.student_id
         JOIN accounts a ON a.id = s.account_id
         JOIN branches b ON b.id = s.branch_id
@@ -4440,6 +4423,9 @@ def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
         WHERE source_election.election_type = ANY(%s::text[])
           AND source_election.branch_id IS NOT NULL
           AND source_election.status = 'CLOSED'
+          AND source_election.branch_id = s.branch_id
+          AND source_hod.role = 'HOD'
+          AND official_winner.winner_status = 'WINNER'
           AND source.is_approved = TRUE
           AND source.review_status = 'APPROVED'
           AND (%s::text IS NULL OR UPPER(s.usn) = %s)
@@ -4447,7 +4433,7 @@ def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
           AND a.is_active = TRUE
           AND b.is_active = TRUE
         ORDER BY b.name, s.usn, source_election.closes_at DESC, source.id;
-    """, (winner_types, election_id, winner_types, usn, usn))
+    """, (election_id, winner_types, usn, usn))
     return cur.fetchall()
 
 
@@ -4455,6 +4441,54 @@ def _principal_eligible_candidate(cur, election_id, election_type, usn):
     """Return one policy-eligible student for registration, if present."""
     candidates = _principal_eligible_candidates(cur, election_id, election_type, usn)
     return candidates[0] if candidates else None
+
+
+def _principal_ballot_readiness(cur, election):
+    """Validate draft candidate provenance and count publishable ballot choices.
+
+    A college election configures one position, so the returned approved count
+    is the count required for that configured position. The check is repeated
+    on both publish and start while the election row is locked; client-side
+    state and an earlier draft review are never treated as authorization.
+    """
+    official_sources = {
+        (row[0], row[1], row[2]): row[6]
+        for row in _principal_eligible_candidates(cur, election[0], election[3])
+    }
+    cur.execute("""
+        SELECT c.id, c.student_id, c.symbol_key, c.preserved_symbol_key,
+               c.is_approved, c.review_status, selection.id,
+               selection.source_candidate_id, selection.source_election_id
+        FROM candidates c
+        LEFT JOIN college_election_representative_selections selection
+          ON selection.election_id = c.election_id
+         AND selection.student_id = c.student_id
+        WHERE c.election_id = %s
+        FOR UPDATE OF c;
+    """, (election[0],))
+
+    invalid_assignment_count = 0
+    approved_candidate_count = 0
+    for candidate in cur.fetchall():
+        source_symbol_key = official_sources.get(
+            (candidate[7], candidate[8], candidate[1])
+        )
+        valid_assignment = (
+            candidate[6] is not None
+            and valid_candidate_symbol(source_symbol_key)
+            and candidate[2] is None
+            and candidate[3] == source_symbol_key
+        )
+        if not valid_assignment:
+            invalid_assignment_count += 1
+            continue
+        if candidate[4] and candidate[5] == "APPROVED":
+            approved_candidate_count += 1
+
+    return {
+        "approved_candidate_count": approved_candidate_count,
+        "invalid_assignment_count": invalid_assignment_count,
+    }
 
 
 @app.get("/api/principal/elections/<int:election_id>/eligible-candidates")
@@ -4621,6 +4655,59 @@ def replace_principal_election_representatives(election_id):
     except Exception:
         app.logger.exception("Principal representative selection failed")
         return jsonify({"status": "error", "message": "Could not save representative selections."}), 503
+
+
+@app.post("/api/principal/elections/<int:election_id>/representatives/continue")
+@limiter.limit("30 per minute")
+def continue_principal_representative_selection(election_id):
+    """Confirm that this draft has saved, still-eligible Step-2 selections."""
+    auth_error = require_principal()
+    if auth_error:
+        return auth_error
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                election = _principal_college_election(cur, election_id, lock=True)
+                if not election:
+                    return jsonify({"status": "error", "message": "College-wide election not found."}), 404
+                if election[4] != "DRAFT":
+                    return jsonify({
+                        "status": "error",
+                        "message": "Student selections can be continued only while the election is a draft.",
+                    }), 409
+
+                cur.execute("""
+                    SELECT source_candidate_id
+                    FROM college_election_representative_selections
+                    WHERE election_id = %s;
+                """, (election_id,))
+                saved_source_ids = {row[0] for row in cur.fetchall()}
+                if not saved_source_ids:
+                    return jsonify({
+                        "status": "error",
+                        "message": "Save at least one official CR/FR winner before continuing to Conduct Election.",
+                    }), 409
+
+                eligible_source_ids = {
+                    row[0]
+                    for row in _principal_eligible_candidates(cur, election_id, election[3])
+                }
+                if not saved_source_ids.issubset(eligible_source_ids):
+                    return jsonify({
+                        "status": "error",
+                        "message": "One or more saved students are no longer eligible official CR/FR winners for this draft.",
+                    }), 409
+
+        return jsonify({
+            "status": "ok",
+            "message": "Saved student selection confirmed.",
+            "election_id": election_id,
+            "selected_representative_count": len(saved_source_ids),
+        }), 200
+    except Exception:
+        app.logger.exception("Principal representative continuation check failed")
+        return jsonify({"status": "error", "message": "Could not confirm the saved student selection."}), 503
 
 
 @app.post("/api/principal/elections/<int:election_id>/candidates")
@@ -4839,6 +4926,60 @@ def review_principal_election_candidate(election_id, candidate_id, action):
         return jsonify({"status": "error", "message": "Could not review the candidate."}), 503
 
 
+@app.post("/api/principal/elections/<int:election_id>/publish")
+@limiter.limit("10 per minute")
+def publish_principal_election(election_id):
+    """Freeze a validated college ballot before it can be started."""
+    auth_error = require_principal()
+    if auth_error:
+        return auth_error
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                election = _principal_college_election(cur, election_id, lock=True)
+                if not election:
+                    return jsonify({"status": "error", "message": "College-wide election not found."}), 404
+                if election[4] != "DRAFT":
+                    return jsonify({
+                        "status": "error",
+                        "message": "Only draft elections can be published.",
+                    }), 409
+
+                readiness = _principal_ballot_readiness(cur, election)
+                if readiness["invalid_assignment_count"]:
+                    return jsonify({
+                        "status": "error",
+                        "message": "Every candidate must still match a saved official CR/FR winner and the recorded source symbol.",
+                    }), 409
+                if readiness["approved_candidate_count"] < 1:
+                    return jsonify({
+                        "status": "error",
+                        "message": "Approve at least one valid candidate for the configured college position before publishing.",
+                    }), 409
+
+                cur.execute("""
+                    UPDATE elections
+                    SET status = 'SCHEDULED'
+                    WHERE id = %s
+                    RETURNING id;
+                """, (election_id,))
+                cur.fetchone()
+                write_audit_event(cur, "PRINCIPAL_ELECTION_PUBLISHED", {
+                    "election_id": election_id,
+                    "approved_candidates": readiness["approved_candidate_count"],
+                    "published_by": session["account_id"],
+                }, election_id)
+        return jsonify({
+            "status": "ok",
+            "message": "College-wide election published. Start voting when ready.",
+            "election": {"id": election_id, "status": "SCHEDULED"},
+        }), 200
+    except Exception:
+        app.logger.exception("Principal election publish failed")
+        return jsonify({"status": "error", "message": "Could not publish the election."}), 503
+
+
 @app.post("/api/principal/elections/<int:election_id>/start")
 @limiter.limit("10 per minute")
 def start_principal_election(election_id):
@@ -4852,99 +4993,23 @@ def start_principal_election(election_id):
                 election = _principal_college_election(cur, election_id, lock=True)
                 if not election:
                     return jsonify({"status": "error", "message": "College-wide election not found."}), 404
-                if election[4] != "DRAFT":
-                    return jsonify({"status": "error", "message": "Only draft elections can be started."}), 409
-                if not election[7] or not 1 <= election[7] <= 10080:
-                    return jsonify({"status": "error", "message": "Invalid election duration."}), 400
-                if election[14] < 2:
+                if election[4] != "SCHEDULED":
                     return jsonify({
                         "status": "error",
-                        "message": "At least two approved candidates are required to start the election.",
+                        "message": "Publish the election before starting voting.",
                     }), 409
-                cur.execute("""
-                    WITH declared_winners AS (
-                        SELECT official_winner.candidate_id,
-                               official_winner.election_id,
-                               source.symbol_key,
-                               source_student.branch_id
-                        FROM election_official_winners official_winner
-                        JOIN candidates source
-                          ON source.id = official_winner.candidate_id
-                         AND source.election_id = official_winner.election_id
-                        JOIN elections source_election
-                          ON source_election.id = source.election_id
-                        JOIN students source_student ON source_student.id = source.student_id
-                        WHERE official_winner.winner_status IN ('WINNER', 'TIED')
-                          AND source_election.election_type IN ('CR', 'FR')
-                          AND source_election.branch_id IS NOT NULL
-                          AND source_election.status = 'CLOSED'
-                          AND source.is_approved = TRUE
-                          AND source.review_status = 'APPROVED'
-                    ), legacy_candidate_totals AS (
-                        SELECT source.id AS candidate_id,
-                               source.election_id,
-                               source.symbol_key,
-                               source_student.branch_id,
-                               COUNT(ballot.id)::integer AS vote_count
-                        FROM candidates source
-                        JOIN elections source_election
-                          ON source_election.id = source.election_id
-                        JOIN students source_student
-                          ON source_student.id = source.student_id
-                        LEFT JOIN ballots ballot
-                          ON ballot.election_id = source.election_id
-                         AND ballot.candidate_id = source.id
-                        WHERE source_election.election_type IN ('CR', 'FR')
-                          AND source_election.branch_id IS NOT NULL
-                          AND source_election.status = 'CLOSED'
-                          AND source.is_approved = TRUE
-                          AND source.review_status = 'APPROVED'
-                          AND NOT EXISTS (
-                              SELECT 1
-                              FROM election_official_winners declared
-                              WHERE declared.election_id = source.election_id
-                          )
-                        GROUP BY source.id, source.election_id, source.symbol_key,
-                                 source_student.branch_id
-                    ), legacy_winners AS (
-                        SELECT totals.candidate_id, totals.election_id,
-                               totals.symbol_key, totals.branch_id
-                        FROM legacy_candidate_totals totals
-                        WHERE totals.vote_count = (
-                            SELECT MAX(peer.vote_count)
-                            FROM legacy_candidate_totals peer
-                            WHERE peer.election_id = totals.election_id
-                        )
-                    ), official_sources AS (
-                        SELECT * FROM declared_winners
-                        UNION ALL
-                        SELECT * FROM legacy_winners
-                    )
-                    SELECT COUNT(*)
-                    FROM candidates college_candidate
-                    LEFT JOIN college_election_representative_selections selection
-                      ON selection.election_id = college_candidate.election_id
-                     AND selection.student_id = college_candidate.student_id
-                    LEFT JOIN official_sources source
-                      ON source.candidate_id = selection.source_candidate_id
-                     AND source.election_id = selection.source_election_id
-                    LEFT JOIN election_eligible_branches eligible_branch
-                      ON eligible_branch.election_id = %s
-                     AND eligible_branch.branch_id = source.branch_id
-                    WHERE college_candidate.election_id = %s
-                      AND (
-                          selection.id IS NULL
-                          OR source.candidate_id IS NULL
-                          OR eligible_branch.branch_id IS NULL
-                          OR college_candidate.symbol_key IS NOT NULL
-                          OR college_candidate.preserved_symbol_key
-                             IS DISTINCT FROM source.symbol_key
-                      );
-                """, (election_id, election_id))
-                if cur.fetchone()[0]:
+                if not election[7] or not 1 <= election[7] <= 10080:
+                    return jsonify({"status": "error", "message": "Invalid election duration."}), 400
+                readiness = _principal_ballot_readiness(cur, election)
+                if readiness["invalid_assignment_count"]:
                     return jsonify({
                         "status": "error",
                         "message": "Every candidate must still match a saved official CR/FR winner and the recorded source symbol.",
+                    }), 409
+                if readiness["approved_candidate_count"] < 1:
+                    return jsonify({
+                        "status": "error",
+                        "message": "Approve at least one valid candidate for the configured college position before starting voting.",
                     }), 409
                 cur.execute("""
                     WITH start_time AS (SELECT clock_timestamp() AS started_at)
@@ -4959,7 +5024,7 @@ def start_principal_election(election_id):
                 opens_at, closes_at = cur.fetchone()
                 write_audit_event(cur, "PRINCIPAL_ELECTION_STARTED", {
                     "election_id": election_id,
-                    "approved_candidates": election[14],
+                    "approved_candidates": readiness["approved_candidate_count"],
                     "duration_minutes": election[7],
                     "started_by": session["account_id"],
                 }, election_id)
@@ -4991,10 +5056,8 @@ def close_principal_election(election_id):
                 election = _principal_college_election(cur, election_id, lock=True)
                 if not election:
                     return jsonify({"status": "error", "message": "College-wide election not found."}), 404
-                if election[4] == "CLOSED":
-                    return jsonify({"status": "ok", "message": "This election is already closed."}), 200
                 if election[4] != "OPEN":
-                    return jsonify({"status": "error", "message": "Only open elections can be closed."}), 409
+                    return jsonify({"status": "error", "message": "Voting can be closed only while the election is active."}), 409
                 cur.execute("""
                     UPDATE elections
                     SET status = 'CLOSED', closes_at = clock_timestamp()

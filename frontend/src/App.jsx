@@ -64,6 +64,11 @@ const collegeElectionTypeOptions = [
 
 const ACADEMIC_YEARS = Array.from({ length: 27 }, (_, index) => 2022 + index);
 const PRINCIPAL_WORKFLOW_STORAGE_KEY = "ubdtce.principal.workflow-election-id";
+const PRINCIPAL_SECTION_STORAGE_KEY = "ubdtce.principal.workflow-section";
+const PRINCIPAL_WORKFLOW_SECTIONS = new Set([
+  "student-selection",
+  "ballot-conduct",
+]);
 
 function principalElectionStatus(election) {
   const status = String(election?.status || "").toUpperCase();
@@ -71,7 +76,7 @@ function principalElectionStatus(election) {
   if (status === "OPEN") return { label: "Voting Active", tone: "open" };
   if (status === "CLOSED") return { label: "Voting Closed", tone: "closed" };
   if (status === "SCHEDULED") return { label: "Published", tone: "published" };
-  if (status === "DRAFT" && Number(election?.approved_candidate_count) >= 2) {
+  if (status === "DRAFT" && Number(election?.approved_candidate_count) >= 1) {
     return { label: "Ready for Publishing", tone: "ready" };
   }
 
@@ -133,7 +138,18 @@ const [emailBusy, setEmailBusy] = useState(false);
 const [otpSentTo, setOtpSentTo] = useState("");
 const [emailOtpExpiresIn, setEmailOtpExpiresIn] = useState(0);
 const [emailResendIn, setEmailResendIn] = useState(0);
-  const [principalSection, setPrincipalSection] = useState("overview");
+  const [principalSection, setPrincipalSection] = useState(() => {
+    try {
+      const savedSection = window.sessionStorage.getItem(
+        PRINCIPAL_SECTION_STORAGE_KEY
+      );
+      return PRINCIPAL_WORKFLOW_SECTIONS.has(savedSection)
+        ? savedSection
+        : "overview";
+    } catch {
+      return "overview";
+    }
+  });
   const [electionTitle, setElectionTitle] = useState("");
   const [collegeElectionType, setCollegeElectionType] = useState("PRESIDENT");
   const [collegePositionName, setCollegePositionName] = useState("");
@@ -159,12 +175,14 @@ const [emailResendIn, setEmailResendIn] = useState(0);
   const [principalCandidates, setPrincipalCandidates] = useState([]);
   const [principalCandidateSelectionId, setPrincipalCandidateSelectionId] = useState("");
   const [principalCandidateManifesto, setPrincipalCandidateManifesto] = useState("");
+  const [principalElectionAction, setPrincipalElectionAction] = useState("");
   const [principalResults, setPrincipalResults] = useState({});
   const [representativesElectionId, setRepresentativesElectionId] = useState("");
   const [principalRepresentatives, setPrincipalRepresentatives] = useState([]);
   const [selectedRepresentativeCandidateIds, setSelectedRepresentativeCandidateIds] = useState([]);
   const [representativesLoading, setRepresentativesLoading] = useState(false);
   const [representativesSaving, setRepresentativesSaving] = useState(false);
+  const [representativesContinuing, setRepresentativesContinuing] = useState(false);
   const [branchBusyId, setBranchBusyId] = useState(null);
   const [hodAssignments, setHodAssignments] = useState([]);
   const [hodLoading, setHodLoading] = useState(false);
@@ -192,6 +210,56 @@ const [emailResendIn, setEmailResendIn] = useState(0);
       // Workflow navigation still works when browser storage is unavailable.
     }
   }, [workflowElectionId]);
+
+  useEffect(() => {
+    try {
+      if (PRINCIPAL_WORKFLOW_SECTIONS.has(principalSection)) {
+        window.sessionStorage.setItem(
+          PRINCIPAL_SECTION_STORAGE_KEY,
+          principalSection
+        );
+      } else {
+        window.sessionStorage.removeItem(PRINCIPAL_SECTION_STORAGE_KEY);
+      }
+    } catch {
+      // Workflow navigation still works when browser storage is unavailable.
+    }
+  }, [principalSection]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function restoreAuthenticatedSession() {
+      try {
+        const response = await apiFetch(`${API_BASE}/auth/session`, {
+          credentials: "include",
+        });
+        if (!response.ok) return;
+        const data = await response.json().catch(() => ({}));
+        if (!data.user || cancelled) return;
+
+        if (data.user.role === "PRINCIPAL") {
+          const dashboardResponse = await apiFetch(
+            `${API_BASE}/principal/dashboard`,
+            { credentials: "include" }
+          );
+          if (!dashboardResponse.ok || cancelled) return;
+          const dashboardData = await dashboardResponse.json().catch(() => null);
+          if (!dashboardData) return;
+          setPrincipalDashboard(dashboardData);
+        }
+
+        if (!cancelled) setCurrentUser(data.user);
+      } catch {
+        // The login view remains available if an existing session cannot load.
+      }
+    }
+
+    void restoreAuthenticatedSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Password recovery is a dedicated page, separate from the public website.
   const [authView, setAuthView] = useState(() => {
@@ -502,6 +570,12 @@ const isRecoveryPath = recoveryPaths.includes(currentPath);
       setWorkflowElectionId("");
       setRepresentativesElectionId("");
       setSelectedPrincipalElectionId("");
+      try {
+        window.sessionStorage.removeItem(PRINCIPAL_WORKFLOW_STORAGE_KEY);
+        window.sessionStorage.removeItem(PRINCIPAL_SECTION_STORAGE_KEY);
+      } catch {
+        // The local UI state is already cleared above.
+      }
     } catch (error) {
       setLoginMessage(error.message || "Could not log out. Check your connection.");
     }
@@ -1108,7 +1182,7 @@ useEffect(() => {
       if (
         principalSection === "ballot-conduct" &&
         savedWorkflowElection &&
-        ["DRAFT", "OPEN", "CLOSED"].includes(savedWorkflowElection.status)
+        ["DRAFT", "SCHEDULED", "OPEN", "CLOSED"].includes(savedWorkflowElection.status)
       ) {
         void loadPrincipalCandidates(savedWorkflowElection.id);
       }
@@ -1413,8 +1487,31 @@ useEffect(() => {
       return;
     }
 
-    await openBallotConduct(representativesElectionId);
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    setRepresentativesContinuing(true);
+    try {
+      const response = await apiFetch(
+        `${API_BASE}/principal/elections/${representativesElectionId}/representatives/continue`,
+        {
+          method: "POST",
+          credentials: "include",
+        }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Could not confirm the saved student selection."
+        );
+      }
+      await openBallotConduct(String(data.election_id || representativesElectionId));
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    } catch (error) {
+      setElectionMessage(
+        error.message || "Could not confirm the saved student selection."
+      );
+      setElectionMessageType("error");
+    } finally {
+      setRepresentativesContinuing(false);
+    }
   };
 
   async function loadPrincipalCandidates(electionId) {
@@ -1487,16 +1584,19 @@ useEffect(() => {
     }
 
     if (section === "ballot-conduct") {
-      const openElection = currentWorkflowElection?.status === "OPEN"
+      const currentConductElection = currentWorkflowElection
+        && ["DRAFT", "SCHEDULED", "OPEN", "CLOSED"].includes(currentWorkflowElection.status)
         ? currentWorkflowElection
-        : availableElections.find((election) => election.status === "OPEN");
+        : null;
+      const openElection = availableElections.find((election) => election.status === "OPEN");
+      const publishedElection = availableElections.find((election) => election.status === "SCHEDULED");
       const preparedDraft = currentWorkflowElection?.status === "DRAFT"
         && Number(currentWorkflowElection.selected_representative_count) > 0
         ? currentWorkflowElection
         : availableElections.find((election) => (
           election.status === "DRAFT" && Number(election.selected_representative_count) > 0
         ));
-      const ballotElection = openElection || preparedDraft;
+      const ballotElection = currentConductElection || openElection || publishedElection || preparedDraft;
       if (!ballotElection) {
         setElectionMessage(draftElection
           ? "Save at least one official CR/FR winner before preparing the ballot."
@@ -1509,7 +1609,7 @@ useEffect(() => {
         }
         return;
       }
-      if (ballotElection.status === "OPEN") {
+      if (["SCHEDULED", "OPEN", "CLOSED"].includes(ballotElection.status)) {
         await openBallotConduct(ballotElection.id);
         window.scrollTo({ top: 0, left: 0, behavior: "auto" });
         return;
@@ -1619,6 +1719,8 @@ useEffect(() => {
   };
 
   const changePrincipalElectionStatus = async (electionId, action) => {
+    if (principalElectionAction) return;
+    setPrincipalElectionAction(action);
     try {
       const response = await apiFetch(
         `${API_BASE}/principal/elections/${electionId}/${action}`,
@@ -1632,15 +1734,11 @@ useEffect(() => {
       if (String(electionId) === selectedPrincipalElectionId) {
         await loadPrincipalCandidates(electionId);
       }
-      if (action === "close") {
-        setWorkflowElectionId(String(electionId));
-        setPrincipalSection("election-results");
-        await loadPrincipalResult(electionId);
-        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-      }
     } catch (error) {
       setElectionMessage(error.message || "Could not update the election.");
       setElectionMessageType("error");
+    } finally {
+      setPrincipalElectionAction("");
     }
   };
 
@@ -3109,136 +3207,156 @@ const registeredBranchCount = dashboardBranches.length;
                         principalCandidates.map((candidate) => candidate.selection_id)
                       );
                       const status = principalElectionStatus(selectedElection);
+                      const actionBusy = Boolean(principalElectionAction);
+                      const approvedCandidateCount = Number(selectedElection.approved_candidate_count);
+                      const publishReason = selectedElection.status === "DRAFT"
+                        ? (approvedCandidateCount >= 1
+                          ? "Publish the approved ballot to freeze candidate assignments."
+                          : "Approve at least one valid candidate before publishing.")
+                        : "This election is no longer a draft.";
+                      const startReason = selectedElection.status === "SCHEDULED"
+                        ? "Start voting for the published ballot."
+                        : selectedElection.status === "DRAFT"
+                          ? "Publish the election before starting voting."
+                          : "Voting can start only from the Published state.";
+                      const closeReason = selectedElection.status === "OPEN"
+                        ? "Close this active election and prevent further votes."
+                        : "Voting can be closed only while it is active.";
                       return <>
-                        <article className="principal-election-existing-card is-selected">
+                        <article className="hod-election-card">
                           <div>
-                            <span className={`principal-status-badge is-${status.tone}`}>{status.label}</span>
-                            <h3>{selectedElection.position_label || selectedElection.title}</h3>
-                            {selectedElection.position_label && selectedElection.position_label !== selectedElection.title && <p>{selectedElection.title}</p>}
-                            {selectedElection.description && <p>{selectedElection.description}</p>}
-                            <p>{selectedElection.eligible_voters} eligible voter(s) · {selectedElection.approved_candidate_count} approved candidate(s)</p>
+                            <div className="hod-election-card-top">
+                              <span className="hod-election-type">{selectedElection.position_label || selectedElection.election_type}</span>
+                              <span className={`hod-election-status ${["ready", "published"].includes(status.tone) ? "scheduled" : status.tone}`}>{status.label}</span>
+                            </div>
+                            <h4>{selectedElection.title}</h4>
+                            {selectedElection.description && <p className="hod-election-description">{selectedElection.description}</p>}
+                            <div className="hod-election-metrics">
+                              <div><strong>{selectedElection.eligible_voters}</strong><span>eligible voters</span></div>
+                              <div><strong>{approvedCandidateCount}</strong><span>approved candidates</span></div>
+                              <div><strong>{selectedElection.selected_representative_count}</strong><span>selected students</span></div>
+                            </div>
                           </div>
-                          <div className="principal-row-actions">
-                            {selectedElection.status === "DRAFT" && (
-                              <button type="button" onClick={() => void openRepresentativeSelection(selectedElection.id)}>
-                                Edit student selection
-                              </button>
-                            )}
-                            {selectedElection.status === "DRAFT" && (
+                          <div>
+                            <p className="hod-election-annual-notice" role="status">
+                              {selectedElection.status === "DRAFT" ? publishReason : selectedElection.status === "SCHEDULED" ? startReason : closeReason}
+                            </p>
+                            <div className="hod-election-actions">
                               <button
                                 type="button"
-                                className="principal-primary-button"
-                                disabled={Number(selectedElection.approved_candidate_count) < 2}
-                                title={Number(selectedElection.approved_candidate_count) < 2
-                                  ? "At least two approved candidates are required before voting can start."
-                                  : undefined}
+                                className="edit"
+                                disabled={actionBusy || selectedElection.status !== "DRAFT" || approvedCandidateCount < 1}
+                                title={publishReason}
+                                onClick={() => void changePrincipalElectionStatus(selectedElection.id, "publish")}
+                              >
+                                {principalElectionAction === "publish" ? "Publishing…" : "Publish Election"}
+                              </button>
+                              <button
+                                type="button"
+                                className="start"
+                                disabled={actionBusy || selectedElection.status !== "SCHEDULED"}
+                                title={startReason}
                                 onClick={() => void changePrincipalElectionStatus(selectedElection.id, "start")}
                               >
-                                {Number(selectedElection.approved_candidate_count) < 2
-                                  ? `Candidate setup required (${selectedElection.approved_candidate_count}/2 approved)`
-                                  : "Publish ballot & start voting"}
+                                {principalElectionAction === "start" ? "Starting…" : "Start Voting"}
                               </button>
-                            )}
-                            {selectedElection.status === "OPEN" && (
-                              <button type="button" className="danger" onClick={() => void changePrincipalElectionStatus(selectedElection.id, "close")}>
-                                Close voting
+                              <button
+                                type="button"
+                                className="close"
+                                disabled={actionBusy || selectedElection.status !== "OPEN"}
+                                title={closeReason}
+                                onClick={() => void changePrincipalElectionStatus(selectedElection.id, "close")}
+                              >
+                                {principalElectionAction === "close" ? "Closing…" : "Close Voting"}
                               </button>
-                            )}
-                            {selectedElection.status === "CLOSED" && (
-                              <button type="button" onClick={() => {
-                                setPrincipalSection("election-results");
-                                void loadPrincipalResult(selectedElection.id);
-                              }}>
-                                View results
-                              </button>
-                            )}
+                            </div>
                           </div>
                         </article>
-                        <div className="principal-election-candidate-workspace">
-                          <div className="principal-workspace-heading">
-                            <div>
-                              <span className="principal-section-kicker">DRAFT REVIEW</span>
-                              <h3>Candidates{selectedElection ? ` — ${selectedElection.title}` : ""}</h3>
+                        <div className="hod-candidate-workspace">
+                          <aside className="hod-candidate-form-panel">
+                            <div className="hod-candidate-panel-heading">
+                              <span>01</span>
+                              <div><h3>Selected students</h3><p>Saved for this draft. Their original HOD symbols are retained.</p></div>
                             </div>
-                            {selectedElection?.status === "DRAFT" && (
-                              <button type="button" className="principal-secondary-button" onClick={() => void openRepresentativeSelection(selectedElection.id)}>
-                                Edit student selection
-                              </button>
+                            {savedRepresentatives.length === 0 ? (
+                              <div className="hod-candidate-empty"><span aria-hidden="true">◌</span><h4>No saved students</h4><p>Return to Student Selection before assigning a candidate.</p></div>
+                            ) : (
+                              <div className="hod-candidate-card-grid">
+                                {savedRepresentatives.map((representative) => {
+                                  const assigned = assignedSelectionIds.has(representative.selection_id);
+                                  return <article className="hod-candidate-card" key={representative.selection_id}>
+                                    <div className="hod-candidate-card-top">
+                                      <div className="hod-candidate-symbol" title={representative.symbol?.label || "Original HOD symbol"}>{representative.symbol?.glyph || "◌"}</div>
+                                      <span className={`hod-candidate-status ${assigned ? "approved" : "pending"}`}>{assigned ? "ASSIGNED" : "AVAILABLE"}</span>
+                                    </div>
+                                    <h4>{representative.name}</h4>
+                                    <p className="hod-candidate-usn">USN · {representative.usn}</p>
+                                    <p className="hod-candidate-manifesto">{representative.branch} · Original {representative.elected_position} · {representative.symbol?.label || "Recorded HOD symbol"}</p>
+                                  </article>;
+                                })}
+                              </div>
                             )}
-                          </div>
-                          {selectedElection?.status === "DRAFT" && (
-                            <>
-                              <p className={`principal-election-readiness ${Number(selectedElection.approved_candidate_count) >= 2 ? "is-ready" : ""}`}>
-                                {Number(selectedElection.approved_candidate_count) >= 2
-                                  ? "Candidate setup is complete. The ballot is ready to publish."
-                                  : `${selectedElection.approved_candidate_count} of 2 required candidates are approved. Assign and approve eligible selected students to publish the ballot.`}
-                              </p>
-                            <form className="principal-election-form" onSubmit={handlePrincipalCandidateSubmit}>
-                              <div className="principal-election-fields">
-                                <div className="principal-election-field principal-election-title-field">
-                                  <label htmlFor="principalCandidateSelection">Saved representative</label>
+                            {selectedElection.status === "DRAFT" && (
+                              <form className="hod-candidate-form" onSubmit={handlePrincipalCandidateSubmit}>
+                                <label className="hod-candidate-label" htmlFor="principalCandidateSelection">
+                                  Assign to {selectedElection.position_label}
                                   <select
                                     id="principalCandidateSelection"
                                     value={principalCandidateSelectionId}
                                     onChange={(event) => setPrincipalCandidateSelectionId(event.target.value)}
                                     required
-                                    disabled={savedRepresentatives.length === 0}
+                                    disabled={!savedRepresentatives.length}
                                   >
-                                    <option value="">
-                                      {savedRepresentatives.length ? "Select a saved representative" : "No representatives saved"}
-                                    </option>
+                                    <option value="">{savedRepresentatives.length ? "Choose a selected student" : "No students saved"}</option>
                                     {savedRepresentatives.map((representative) => (
-                                      <option
-                                        key={representative.selection_id}
-                                        value={representative.selection_id}
-                                        disabled={assignedSelectionIds.has(representative.selection_id)}
-                                      >
-                                        {representative.name} · {representative.usn} · {representative.elected_position} · {representative.symbol?.glyph || "◌"}
+                                      <option key={representative.selection_id} value={representative.selection_id} disabled={assignedSelectionIds.has(representative.selection_id)}>
+                                        {representative.name} · {representative.usn} · {representative.branch}
                                       </option>
                                     ))}
                                   </select>
-                                </div>
-                                <div className="principal-election-field">
-                                  <label htmlFor="principalCandidateManifesto">Manifesto (optional)</label>
-                                  <input
-                                    id="principalCandidateManifesto"
-                                    value={principalCandidateManifesto}
-                                    onChange={(event) => setPrincipalCandidateManifesto(event.target.value)}
-                                    maxLength={5000}
-                                  />
-                                </div>
-                              </div>
-                              <p className="principal-election-eligibility-note">{savedRepresentatives.length} saved representative(s) available. The recorded CR/FR election symbol will be used on this ballot.</p>
-                              <button type="submit" className="principal-primary-button" disabled={!savedRepresentatives.length || !principalCandidateSelectionId}>Assign candidate</button>
-                            </form>
-                            </>
-                          )}
-
-                          {principalCandidates.length === 0 ? (
-                            <p>No candidates are registered for this election.</p>
-                          ) : (
-                            <div className="principal-election-candidate-list">
-                              {principalCandidates.map((candidate) => (
-                                <article className="principal-election-candidate-card" key={candidate.id}>
-                                  <div>
-                                    <span className={`principal-status-badge ${candidate.review_status === "APPROVED" ? "is-closed" : candidate.review_status === "REJECTED" ? "is-draft" : "is-ready"}`}>
-                                      {candidate.review_status || (candidate.is_approved ? "APPROVED" : "PENDING")}
-                                    </span>
-                                    <strong>{candidate.name}</strong>
-                                    <p>{candidate.symbol?.glyph || "◌"} {candidate.symbol?.label || "Recorded symbol"} · {candidate.usn} · {candidate.branch} · {candidate.elected_position || "CR/FR winner"}</p>
-                                    {candidate.manifesto && <p>{candidate.manifesto}</p>}
-                                  </div>
-                                  {selectedElection?.status === "DRAFT" && (
-                                    <div className="principal-row-actions">
-                                      <button type="button" onClick={() => reviewPrincipalCandidate(candidate.id, "approve")}>Approve</button>
-                                      <button type="button" className="danger" onClick={() => reviewPrincipalCandidate(candidate.id, "reject")}>Reject</button>
-                                      <button type="button" className="danger" onClick={() => deletePrincipalCandidate(candidate.id)}>Remove</button>
-                                    </div>
-                                  )}
-                                </article>
-                              ))}
+                                </label>
+                                <label className="hod-candidate-label" htmlFor="principalCandidateManifesto">
+                                  Manifesto <span>Optional</span>
+                                  <textarea id="principalCandidateManifesto" value={principalCandidateManifesto} onChange={(event) => setPrincipalCandidateManifesto(event.target.value)} maxLength={5000} rows="3" />
+                                </label>
+                                <button className="hod-candidate-submit" type="submit" disabled={!principalCandidateSelectionId}>
+                                  Assign candidate <span aria-hidden="true">→</span>
+                                </button>
+                              </form>
+                            )}
+                          </aside>
+                          <section className="hod-candidate-list-panel" aria-live="polite">
+                            <div className="hod-candidate-list-heading">
+                              <div><span className="hod-candidate-eyebrow">02 · CANDIDATE REVIEW</span><h3>{selectedElection.position_label}</h3><p>Candidates are grouped under this configured college position.</p></div>
+                              <div className="hod-candidate-counts"><span>{principalCandidates.length} assigned</span><strong>{approvedCandidateCount} approved</strong></div>
                             </div>
-                          )}
+                            {principalCandidates.length === 0 ? (
+                              <div className="hod-candidate-empty"><span aria-hidden="true">♧</span><h4>No candidates assigned</h4><p>Assign a saved student to {selectedElection.position_label}.</p></div>
+                            ) : (
+                              <div className="hod-candidate-card-grid">
+                                {principalCandidates.map((candidate) => {
+                                  const reviewStatus = candidate.review_status || (candidate.is_approved ? "APPROVED" : "PENDING");
+                                  return <article className="hod-candidate-card" key={candidate.id}>
+                                    <div className="hod-candidate-card-top">
+                                      <div className="hod-candidate-symbol" title={candidate.symbol?.label || "Original HOD symbol"}>{candidate.symbol?.glyph || "◌"}</div>
+                                      <span className={`hod-candidate-status ${reviewStatus.toLowerCase()}`}>{reviewStatus}</span>
+                                    </div>
+                                    <h4>{candidate.name}</h4>
+                                    <p className="hod-candidate-usn">USN · {candidate.usn}</p>
+                                    <p className="hod-candidate-manifesto">{candidate.branch} · Original {candidate.elected_position || "CR/FR position"} · {candidate.symbol?.label || "Recorded HOD symbol"}</p>
+                                    {candidate.manifesto && <p className="hod-candidate-manifesto">{candidate.manifesto}</p>}
+                                    {selectedElection.status === "DRAFT" && (
+                                      <div className="hod-candidate-actions">
+                                        <button type="button" className="approve" onClick={() => reviewPrincipalCandidate(candidate.id, "approve")}>Approve</button>
+                                        <button type="button" className="reject" onClick={() => reviewPrincipalCandidate(candidate.id, "reject")}>Reject</button>
+                                        <button type="button" className="reject" onClick={() => deletePrincipalCandidate(candidate.id)}>Remove</button>
+                                      </div>
+                                    )}
+                                  </article>;
+                                })}
+                              </div>
+                            )}
+                          </section>
                         </div>
                       </>;
                     })()}
@@ -3285,8 +3403,20 @@ const registeredBranchCount = dashboardBranches.length;
                         <div className="principal-selection-toolbar">
                           <strong>{selectedRepresentativeCandidateIds.length} selected</strong>
                           <span>{principalRepresentatives.length} official winner(s) available</span>
-                          <button type="button" onClick={() => setSelectedRepresentativeCandidateIds(principalRepresentatives.map((item) => item.source_candidate_id))}>Select all</button>
-                          <button type="button" onClick={() => setSelectedRepresentativeCandidateIds([])}>Clear</button>
+                          <button
+                            type="button"
+                            disabled={representativesSaving || representativesContinuing}
+                            onClick={() => setSelectedRepresentativeCandidateIds(principalRepresentatives.map((item) => item.source_candidate_id))}
+                          >
+                            Select all
+                          </button>
+                          <button
+                            type="button"
+                            disabled={representativesSaving || representativesContinuing}
+                            onClick={() => setSelectedRepresentativeCandidateIds([])}
+                          >
+                            Clear selection
+                          </button>
                         </div>
                         <div className="principal-representative-grid">
                           {principalRepresentatives.map((representative) => {
@@ -3295,6 +3425,7 @@ const registeredBranchCount = dashboardBranches.length;
                               <input
                                 type="checkbox"
                                 checked={selected}
+                                disabled={representativesSaving || representativesContinuing}
                                 onChange={(event) => setSelectedRepresentativeCandidateIds((current) => (
                                   event.target.checked
                                     ? [...current, representative.source_candidate_id]
@@ -3317,12 +3448,12 @@ const registeredBranchCount = dashboardBranches.length;
                             <button
                               type="button"
                               className="principal-secondary-button"
-                              disabled={representativesSaving}
+                              disabled={representativesSaving || representativesContinuing}
                               onClick={() => void continueToPrincipalVoting()}
                             >
-                              Continue to voting
+                              {representativesContinuing ? "Continuing…" : "Continue to Conduct Election"}
                             </button>
-                            <button type="button" className="principal-primary-button" disabled={representativesSaving} onClick={() => void saveRepresentativeSelection()}>{representativesSaving ? "Saving…" : "Save selection"}</button>
+                            <button type="button" className="principal-primary-button" disabled={representativesSaving || representativesContinuing} onClick={() => void saveRepresentativeSelection()}>{representativesSaving ? "Saving…" : "Save selection"}</button>
                           </div>
                         </div>
                       </>

@@ -1,9 +1,9 @@
 """Opt-in PostgreSQL voting transaction tests for an empty disposable DB.
 
-These tests never read the application's configured database.  They run only
-when an operator explicitly supplies ``UBDTCE_TEST_DATABASE_URL`` and sets
-``UBDTCE_RUN_POSTGRES_INTEGRATION=1``.  The target must be empty and named
-``*_test`` or ``*_tests``; the suite never drops, truncates, or reuses tables.
+These tests never read the application's configured database. They run only
+when an operator explicitly supplies ``TEST_DATABASE_URL``. The target must
+be empty and named ``*_test`` or ``*_tests``; the suite never drops,
+truncates, or reuses tables.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -31,13 +31,9 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if os.getenv("UBDTCE_RUN_POSTGRES_INTEGRATION") != "1":
-            raise unittest.SkipTest(
-                "Set UBDTCE_RUN_POSTGRES_INTEGRATION=1 for a disposable PostgreSQL test database."
-            )
-        cls.conninfo = os.getenv("UBDTCE_TEST_DATABASE_URL")
+        cls.conninfo = os.getenv("TEST_DATABASE_URL")
         if not cls.conninfo:
-            raise unittest.SkipTest("UBDTCE_TEST_DATABASE_URL is not configured.")
+            raise unittest.SkipTest("TEST_DATABASE_URL is not configured for a disposable PostgreSQL test database.")
 
         with psycopg.connect(cls.conninfo, autocommit=True) as conn:
             with conn.cursor() as cur:
@@ -149,6 +145,14 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
             session_data["role"] = "HOD"
         return client
 
+    @staticmethod
+    def _principal_client(account_id):
+        client = app.test_client()
+        with client.session_transaction() as session_data:
+            session_data["account_id"] = account_id
+            session_data["role"] = "PRINCIPAL"
+        return client
+
     @classmethod
     def _new_hod_fixture(cls):
         cls.fixture_number += 1
@@ -173,6 +177,197 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
                     (hod_account_id, branch_id),
                 )
         return hod_account_id, branch_id, number
+
+    @classmethod
+    def _new_principal_selection_fixture(cls):
+        """Create declared CR/FR winners plus excluded control records."""
+        cls.fixture_number += 1
+        number = cls.fixture_number
+        with psycopg.connect(cls.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO branches (name, code) VALUES (%s, %s) RETURNING id;",
+                    (f"Selection Branch {number}", f"S{number:03d}"),
+                )
+                branch_id = cur.fetchone()[0]
+                cur.execute(
+                    """
+                    INSERT INTO accounts (email, role, full_name)
+                    VALUES (%s, 'PRINCIPAL', 'Selection Principal') RETURNING id;
+                    """,
+                    (f"selection-principal-{number}@example.test",),
+                )
+                principal_id = cur.fetchone()[0]
+                cur.execute(
+                    """
+                    INSERT INTO accounts (email, role, full_name)
+                    VALUES (%s, 'HOD', 'Selection HOD') RETURNING id;
+                    """,
+                    (f"selection-hod-{number}@example.test",),
+                )
+                hod_id = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO hod_assignments (account_id, branch_id) VALUES (%s, %s);",
+                    (hod_id, branch_id),
+                )
+
+                student_ids = {}
+                account_ids = {}
+                for label, usn_suffix in (
+                    ("CR winner", "CW"),
+                    ("FR winner", "FW"),
+                    ("Losing candidate", "LC"),
+                    ("Custom winner", "XW"),
+                    ("Eligible voter", "EV"),
+                ):
+                    cur.execute(
+                        """
+                        INSERT INTO accounts (email, role, full_name)
+                        VALUES (%s, 'STUDENT', %s) RETURNING id;
+                        """,
+                        (f"selection-{label.lower().replace(' ', '-')}-{number}@example.test", label),
+                    )
+                    account_id = cur.fetchone()[0]
+                    account_ids[label] = account_id
+                    cur.execute(
+                        """
+                        INSERT INTO students (
+                            account_id, usn, full_name, branch_id, semester,
+                            admission_year, academic_year
+                        ) VALUES (%s, %s, %s, %s, 4, 2025, 2026)
+                        RETURNING id;
+                        """,
+                        (account_id, f"4UB25{usn_suffix}{number:03d}", label, branch_id),
+                    )
+                    student_ids[label] = cur.fetchone()[0]
+
+                def source_election(election_type, title):
+                    cur.execute(
+                        """
+                        INSERT INTO elections (
+                            title, election_type, branch_id, admission_year,
+                            academic_year, semester, duration_minutes, opens_at,
+                            closes_at, status, created_by
+                        ) VALUES (
+                            %s, %s, %s, 2025, 2026, 4, 30,
+                            CURRENT_TIMESTAMP - INTERVAL '2 hours',
+                            CURRENT_TIMESTAMP - INTERVAL '1 hour', 'CLOSED', %s
+                        ) RETURNING id;
+                        """,
+                        (title, election_type, branch_id, hod_id),
+                    )
+                    return cur.fetchone()[0]
+
+                cr_election_id = source_election("CR", f"Selection CR {number}")
+                fr_election_id = source_election("FR", f"Selection FR {number}")
+                custom_election_id = source_election("CUSTOM", f"Selection custom {number}")
+
+                def approved_candidate(election_id, student_id, symbol_key):
+                    cur.execute(
+                        """
+                        INSERT INTO candidates (
+                            election_id, student_id, symbol_key, is_approved, review_status
+                        ) VALUES (%s, %s, %s, TRUE, 'APPROVED') RETURNING id;
+                        """,
+                        (election_id, student_id, symbol_key),
+                    )
+                    return cur.fetchone()[0]
+
+                cr_winner_id = approved_candidate(
+                    cr_election_id, student_ids["CR winner"], "book"
+                )
+                losing_candidate_id = approved_candidate(
+                    cr_election_id, student_ids["Losing candidate"], "gear"
+                )
+                fr_winner_id = approved_candidate(
+                    fr_election_id, student_ids["FR winner"], "compass"
+                )
+                custom_winner_id = approved_candidate(
+                    custom_election_id, student_ids["Custom winner"], "lamp"
+                )
+                cur.executemany(
+                    """
+                    INSERT INTO election_official_winners (
+                        election_id, candidate_id, vote_count, vote_percentage, winner_status
+                    ) VALUES (%s, %s, 10, 100, 'WINNER');
+                    """,
+                    [
+                        (cr_election_id, cr_winner_id),
+                        (fr_election_id, fr_winner_id),
+                        (custom_election_id, custom_winner_id),
+                    ],
+                )
+
+                cur.execute(
+                    """
+                    INSERT INTO elections (
+                        title, election_type, duration_minutes, opens_at,
+                        closes_at, status, created_by
+                    ) VALUES (
+                        %s, 'PRESIDENT', 30, CURRENT_TIMESTAMP,
+                        CURRENT_TIMESTAMP + INTERVAL '30 minutes', 'DRAFT', %s
+                    ) RETURNING id;
+                    """,
+                    (f"Selection college draft {number}", principal_id),
+                )
+                draft_id = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO election_eligible_branches (election_id, branch_id) VALUES (%s, %s);",
+                    (draft_id, branch_id),
+                )
+
+        return {
+            "principal_id": principal_id,
+            "draft_id": draft_id,
+            "winner_source_ids": {cr_winner_id, fr_winner_id},
+            "losing_candidate_id": losing_candidate_id,
+            "custom_winner_id": custom_winner_id,
+            "voter_account_id": account_ids["Eligible voter"],
+        }
+
+    @classmethod
+    def _new_principal_conduct_fixture(cls):
+        """Create two configured college positions from the same HOD winners."""
+        fixture = cls._new_principal_selection_fixture()
+        president_draft_id = fixture["draft_id"]
+
+        with psycopg.connect(cls.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT eb.branch_id, s.id
+                    FROM election_eligible_branches eb
+                    JOIN students s ON s.account_id = %s
+                    WHERE eb.election_id = %s;
+                """, (fixture["voter_account_id"], president_draft_id))
+                branch_id, voter_student_id = cur.fetchone()
+                cur.execute(
+                    "INSERT INTO voter_eligibility (election_id, student_id) VALUES (%s, %s);",
+                    (president_draft_id, voter_student_id),
+                )
+                cur.execute("""
+                    INSERT INTO elections (
+                        title, election_type, duration_minutes, opens_at,
+                        closes_at, status, created_by
+                    ) VALUES (
+                        %s, 'JOINT_SECRETARY', 30, CURRENT_TIMESTAMP,
+                        CURRENT_TIMESTAMP + INTERVAL '30 minutes', 'DRAFT', %s
+                    ) RETURNING id;
+                """, (f"Joint Secretary draft {cls.fixture_number}", fixture["principal_id"]))
+                joint_draft_id = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO election_eligible_branches (election_id, branch_id) VALUES (%s, %s);",
+                    (joint_draft_id, branch_id),
+                )
+                cur.execute(
+                    "INSERT INTO voter_eligibility (election_id, student_id) VALUES (%s, %s);",
+                    (joint_draft_id, voter_student_id),
+                )
+
+        return {
+            **fixture,
+            "president_draft_id": president_draft_id,
+            "joint_draft_id": joint_draft_id,
+        }
 
     @classmethod
     def _new_activation_fixture(cls, expires_in_hours=24):
@@ -232,6 +427,261 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
                     (election_id, election_id, election_id),
                 )
                 return cur.fetchone()
+
+    def test_principal_selection_persists_only_declared_cr_fr_winners(self):
+        fixture = self._new_principal_selection_fixture()
+        draft_id = fixture["draft_id"]
+        client = self._principal_client(fixture["principal_id"])
+        endpoint = f"/api/principal/elections/{draft_id}/representatives"
+
+        available = client.get(endpoint)
+        self.assertEqual(available.status_code, 200)
+        representatives = available.get_json()["representatives"]
+        visible_source_ids = {
+            representative["source_candidate_id"]
+            for representative in representatives
+        }
+        self.assertEqual(visible_source_ids, fixture["winner_source_ids"])
+        self.assertNotIn(fixture["losing_candidate_id"], visible_source_ids)
+        self.assertNotIn(fixture["custom_winner_id"], visible_source_ids)
+        self.assertTrue(all(not representative["selected"] for representative in representatives))
+
+        selected_source_ids = sorted(fixture["winner_source_ids"])
+        saved = client.put(
+            endpoint,
+            headers={"X-Requested-With": "XMLHttpRequest"},
+            json={"source_candidate_ids": selected_source_ids},
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(
+            {
+                representative["source_candidate_id"]
+                for representative in saved.get_json()["representatives"]
+                if representative["selected"]
+            },
+            fixture["winner_source_ids"],
+        )
+
+        # A new GET is the page-refresh equivalent: it must restore the same
+        # draft-scoped rows and persisted selected state.
+        restored = client.get(endpoint)
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual(
+            {
+                representative["source_candidate_id"]
+                for representative in restored.get_json()["representatives"]
+                if representative["selected"]
+            },
+            fixture["winner_source_ids"],
+        )
+
+        duplicate = client.put(
+            endpoint,
+            headers={"X-Requested-With": "XMLHttpRequest"},
+            json={"source_candidate_ids": [selected_source_ids[0], selected_source_ids[0]]},
+        )
+        self.assertEqual(duplicate.status_code, 400)
+
+        continued = client.post(
+            f"{endpoint}/continue",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(continued.status_code, 200)
+        self.assertEqual(continued.get_json()["election_id"], draft_id)
+        self.assertEqual(continued.get_json()["selected_representative_count"], 2)
+
+        with psycopg.connect(self.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT source_candidate_id
+                    FROM college_election_representative_selections
+                    WHERE election_id = %s
+                    ORDER BY source_candidate_id;
+                    """,
+                    (draft_id,),
+                )
+                self.assertEqual(
+                    {row[0] for row in cur.fetchall()},
+                    fixture["winner_source_ids"],
+                )
+
+    def test_principal_conduct_lifecycle_preserves_symbols_and_locks_the_ballot(self):
+        fixture = self._new_principal_conduct_fixture()
+        principal = self._principal_client(fixture["principal_id"])
+        president_id = fixture["president_draft_id"]
+        joint_id = fixture["joint_draft_id"]
+        headers = {"X-Requested-With": "XMLHttpRequest"}
+
+        def save_selection(election_id, source_ids):
+            response = principal.put(
+                f"/api/principal/elections/{election_id}/representatives",
+                headers=headers,
+                json={"source_candidate_ids": sorted(source_ids)},
+            )
+            self.assertEqual(response.status_code, 200)
+            return {
+                item["source_candidate_id"]: item["selection_id"]
+                for item in response.get_json()["representatives"]
+                if item["selected"]
+            }
+
+        president_selections = save_selection(
+            president_id, fixture["winner_source_ids"]
+        )
+        joint_source_id = min(fixture["winner_source_ids"])
+        joint_selections = save_selection(joint_id, {joint_source_id})
+
+        # A selection stored under another draft cannot be used to bypass the
+        # same-draft eligibility check.
+        unselected = principal.post(
+            f"/api/principal/elections/{president_id}/candidates",
+            headers=headers,
+            json={"selection_id": joint_selections[joint_source_id]},
+        )
+        self.assertEqual(unselected.status_code, 409)
+
+        # Publishing without an approved, valid candidate is rejected.
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{president_id}/publish", headers=headers
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{joint_id}/close", headers=headers
+            ).status_code,
+            409,
+        )
+
+        president_candidates = []
+        for source_id in sorted(fixture["winner_source_ids"]):
+            response = principal.post(
+                f"/api/principal/elections/{president_id}/candidates",
+                headers=headers,
+                json={"selection_id": president_selections[source_id]},
+            )
+            self.assertEqual(response.status_code, 201)
+            president_candidates.append(response.get_json()["candidate"])
+
+        self.assertEqual(
+            {candidate["symbol_key"] for candidate in president_candidates},
+            {"book", "compass"},
+        )
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{president_id}/candidates",
+                headers=headers,
+                json={"selection_id": president_selections[min(fixture["winner_source_ids"])]},
+            ).status_code,
+            409,
+        )
+        for candidate in president_candidates:
+            self.assertEqual(
+                principal.post(
+                    f"/api/principal/elections/{president_id}/candidates/{candidate['id']}/approve",
+                    headers=headers,
+                ).status_code,
+                200,
+            )
+
+        # A configured Joint Secretary position can be published with its own
+        # selected candidate, without changing the source symbol.
+        joint_candidate_response = principal.post(
+            f"/api/principal/elections/{joint_id}/candidates",
+            headers=headers,
+            json={"selection_id": joint_selections[joint_source_id]},
+        )
+        self.assertEqual(joint_candidate_response.status_code, 201)
+        joint_candidate = joint_candidate_response.get_json()["candidate"]
+        self.assertIn(joint_candidate["symbol_key"], {"book", "compass"})
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{joint_id}/candidates/{joint_candidate['id']}/approve",
+                headers=headers,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{joint_id}/publish", headers=headers
+            ).status_code,
+            200,
+        )
+
+        # Starting from DRAFT is forbidden even after candidate approval.
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{president_id}/start", headers=headers
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{president_id}/publish", headers=headers
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{president_id}/start", headers=headers
+            ).status_code,
+            200,
+        )
+
+        student = self._student_client(fixture["voter_account_id"])
+        available = student.get("/api/student/elections")
+        self.assertEqual(available.status_code, 200)
+        president_ballot = next(
+            election
+            for election in available.get_json()["elections"]
+            if election["id"] == president_id
+        )
+        self.assertEqual(
+            {candidate["id"] for candidate in president_ballot["candidates"]},
+            {candidate["id"] for candidate in president_candidates},
+        )
+        self.assertEqual(
+            {candidate["symbol_key"] for candidate in president_ballot["candidates"]},
+            {"book", "compass"},
+        )
+
+        chosen_candidate_id = president_candidates[0]["id"]
+        vote_request = {"headers": headers, "json": {"candidate_id": chosen_candidate_id}}
+        self.assertEqual(
+            student.post(
+                f"/api/student/elections/{president_id}/vote", **vote_request
+            ).status_code,
+            201,
+        )
+        self.assertEqual(
+            student.post(
+                f"/api/student/elections/{president_id}/vote", **vote_request
+            ).status_code,
+            409,
+        )
+
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{president_id}/close", headers=headers
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            principal.post(
+                f"/api/principal/elections/{president_id}/candidates",
+                headers=headers,
+                json={"selection_id": president_selections[min(fixture["winner_source_ids"])]},
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            student.post(
+                f"/api/student/elections/{president_id}/vote", **vote_request
+            ).status_code,
+            409,
+        )
 
     @staticmethod
     def _smtp_environment():

@@ -39,10 +39,13 @@ from app import (
     create_principal_election,
     list_principal_election_candidates,
     start_principal_election,
+    publish_principal_election,
     create_hod_election,
     cast_student_vote,
     import_hod_students_bulk,
     _principal_eligible_candidates,
+    _principal_ballot_readiness,
+    continue_principal_representative_selection,
 )
 
 
@@ -68,6 +71,21 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["status"], "ok")
+
+    def test_session_restore_exposes_only_the_authenticated_user_profile(self):
+        self.assertEqual(self.client.get("/api/auth/session").status_code, 401)
+        with self.client.session_transaction() as session_data:
+            session_data["account_id"] = 7
+            session_data["email"] = "principal@example.test"
+            session_data["role"] = "PRINCIPAL"
+            session_data["full_name"] = "Synthetic Principal"
+        response = self.client.get("/api/auth/session")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["user"], {
+            "email": "principal@example.test",
+            "role": "PRINCIPAL",
+            "full_name": "Synthetic Principal",
+        })
 
     def test_student_session_cannot_reach_principal_or_hod_routes(self):
         self._set_session_role("STUDENT")
@@ -373,9 +391,30 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertIn("source_election.status = 'CLOSED'", source)
         self.assertIn("election_official_winners", source)
         self.assertIn("source.symbol_key", source)
+        readiness_source = inspect.getsource(_principal_ballot_readiness)
+        self.assertIn("_principal_eligible_candidates", readiness_source)
+        self.assertIn("preserved_symbol_key", readiness_source)
         start_source = inspect.getsource(start_principal_election)
-        self.assertIn("official_sources", start_source)
-        self.assertIn("preserved_symbol_key", start_source)
+        self.assertIn('election[4] != "SCHEDULED"', start_source)
+        self.assertIn("_principal_ballot_readiness", start_source)
+        publish_source = inspect.getsource(publish_principal_election)
+        self.assertIn("_principal_ballot_readiness", publish_source)
+        self.assertIn("'SCHEDULED'", publish_source)
+
+    def test_principal_selection_requires_a_declared_hod_winner(self):
+        source = inspect.getsource(_principal_eligible_candidates)
+        self.assertIn("official_winner.winner_status = 'WINNER'", source)
+        self.assertIn("source_election.branch_id = s.branch_id", source)
+        self.assertIn("source_hod.role = 'HOD'", source)
+        self.assertIn("election_eligible_branches", source)
+        self.assertNotIn("legacy_candidate_totals", source)
+        self.assertNotIn("legacy_winners", source)
+
+    def test_principal_selection_continuation_is_checked_server_side(self):
+        source = inspect.getsource(continue_principal_representative_selection)
+        self.assertIn("college_election_representative_selections", source)
+        self.assertIn("Save at least one official CR/FR winner", source)
+        self.assertIn("_principal_eligible_candidates", source)
 
     def test_principal_draft_and_selection_flow_stays_scoped_to_one_draft(self):
         root = Path(__file__).resolve().parents[2]
@@ -393,6 +432,11 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertNotIn('htmlFor="representativeElection"', principal_app)
         self.assertIn("continueToPrincipalVoting", principal_app)
         self.assertIn("Save the student selection before continuing to voting.", principal_app)
+        self.assertIn("Continue to Conduct Election", principal_app)
+        self.assertIn("representatives/continue", principal_app)
+        self.assertIn("PRINCIPAL_WORKFLOW_STORAGE_KEY", principal_app)
+        self.assertIn("PRINCIPAL_SECTION_STORAGE_KEY", principal_app)
+        self.assertIn("`${API_BASE}/auth/session`", principal_app)
 
         # The candidate workspace exposes the original CR/FR office alongside
         # the preserved source symbol; it never substitutes a new symbol.
