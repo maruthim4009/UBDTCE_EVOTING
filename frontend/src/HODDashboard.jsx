@@ -9,13 +9,11 @@ const ROOT_API_BASE = (
 const API_BASE = `${ROOT_API_BASE}/hod`;
 
 const admissionYears = Array.from({ length: 27 }, (_, index) => 2022 + index);
-const customElectionYears = Array.from({ length: 101 }, (_, index) => 2000 + index);
 const defaultAdmissionYear = String(
   Math.min(2048, Math.max(2022, new Date().getFullYear()))
 );
 
 const semesters = [1, 2, 3, 4, 5, 6, 7, 8];
-const customElectionSemesters = Array.from({ length: 12 }, (_, index) => index + 1);
 
 async function readResponse(response) {
   const data = await response.json().catch(() => ({}));
@@ -108,6 +106,7 @@ export default function HODDashboard({ currentUser, onLogout }) {
   const [candidateManifesto, setCandidateManifesto] = useState("");
   const [candidateSymbols, setCandidateSymbols] = useState([]);
   const [candidateSymbolKey, setCandidateSymbolKey] = useState("book");
+  const [overview, setOverview] = useState(null);
   const [result, setResult] = useState(null);
   const [resultLoading, setResultLoading] = useState(false);
   const [electionActionKey, setElectionActionKey] = useState("");
@@ -352,6 +351,26 @@ export default function HODDashboard({ currentUser, onLogout }) {
     // loadStudents intentionally uses the listed query values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePage, studentSearch, filterSemester, filterYear, filterAcademicYear, studentPage]);
+
+  useEffect(() => {
+    if (activePage !== "overview") return undefined;
+
+    let cancelled = false;
+    async function loadOverview() {
+      try {
+        const data = await readResponse(await fetch(`${API_BASE}/dashboard`, {
+          credentials: "include",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        }));
+        if (!cancelled) setOverview(data.statistics || null);
+      } catch {
+        if (!cancelled) setOverview(null);
+      }
+    }
+
+    void loadOverview();
+    return () => { cancelled = true; };
+  }, [activePage]);
 
   async function loadHodElections() {
     setElectionsLoading(true);
@@ -1076,7 +1095,7 @@ async function handleConfirmImport() {
                     <span>Total Students</span>
                     <span className="hod-stat-icon blue">♙</span>
                   </div>
-                  <strong>—</strong>
+                  <strong>{overview?.total_students ?? "—"}</strong>
                   <p>Registered students</p>
                 </article>
 
@@ -1085,7 +1104,7 @@ async function handleConfirmImport() {
                     <span>Active Elections</span>
                     <span className="hod-stat-icon orange">◷</span>
                   </div>
-                  <strong>—</strong>
+                  <strong>{overview?.active_elections ?? "—"}</strong>
                   <p>Currently running</p>
                 </article>
 
@@ -1094,7 +1113,7 @@ async function handleConfirmImport() {
                     <span>Completed Elections</span>
                     <span className="hod-stat-icon green">✓</span>
                   </div>
-                  <strong>—</strong>
+                  <strong>{overview?.completed_elections ?? "—"}</strong>
                   <p>Election history</p>
                 </article>
               </section>
@@ -1788,7 +1807,7 @@ async function handleConfirmImport() {
           <label>Description <small>Optional</small><textarea value={electionForm.description} onChange={(event) => setElectionForm((previous) => ({ ...previous, description: event.target.value }))} maxLength="5000" rows="3" placeholder="Brief election context" /></label>
           <div className="hod-election-form-grid">
             <label>Election type<select value={electionForm.election_type} onChange={(event) => setElectionForm((previous) => ({ ...previous, election_type: event.target.value }))}><option value="CR">Class Representative</option><option value="FR">Faculty Representative</option><option value="CUSTOM">Custom branch election</option></select></label>
-            <label>Admission year<select value={electionForm.admission_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, admission_year: event.target.value }))} required><option value="">Select year</option>{(electionForm.election_type === "CUSTOM" ? customElectionYears : admissionYears).map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Academic year<select value={electionForm.academic_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, academic_year: event.target.value }))} required><option value="">Select year</option>{(electionForm.election_type === "CUSTOM" ? customElectionYears : admissionYears).map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Semester<select value={electionForm.semester} onChange={(event) => setElectionForm((previous) => ({ ...previous, semester: event.target.value }))} required><option value="">Select semester</option>{(electionForm.election_type === "CUSTOM" ? customElectionSemesters : semesters).map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}</select></label>
+            <label>Admission year<select value={electionForm.admission_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, admission_year: event.target.value }))} required><option value="">Select year</option>{admissionYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Academic year<select value={electionForm.academic_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, academic_year: event.target.value }))} required><option value="">Select year</option>{admissionYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Semester<select value={electionForm.semester} onChange={(event) => setElectionForm((previous) => ({ ...previous, semester: event.target.value }))} required><option value="">Select semester</option>{semesters.map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}</select></label>
             <label>Voting minutes<input type="number" min="1" max="10080" value={electionForm.duration_minutes} onChange={(event) => setElectionForm((previous) => ({ ...previous, duration_minutes: event.target.value }))} required /></label>
           </div>
           {electionAvailabilityChecking && electionAvailabilityNotice && <p className="hod-election-annual-notice" role="status">{electionAvailabilityNotice}</p>}

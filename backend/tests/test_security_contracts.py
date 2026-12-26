@@ -603,11 +603,11 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertIn("s.academic_year = %s", source)
         self.assertNotIn("Custom branch elections cannot be limited", source)
 
-    def test_custom_election_years_use_the_full_persisted_cohort_range(self):
-        self.assertTrue(valid_custom_election_year(2000))
-        self.assertTrue(valid_custom_election_year(2100))
-        self.assertFalse(valid_custom_election_year(1999))
-        self.assertFalse(valid_custom_election_year(2101))
+    def test_custom_election_years_match_the_standard_admission_range(self):
+        self.assertTrue(valid_custom_election_year(2022))
+        self.assertTrue(valid_custom_election_year(2048))
+        self.assertFalse(valid_custom_election_year(2021))
+        self.assertFalse(valid_custom_election_year(2049))
         self.assertFalse(valid_custom_election_year("2024"))
 
     def test_temporary_messages_share_one_five_second_timer_per_portal(self):

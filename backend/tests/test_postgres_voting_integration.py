@@ -201,7 +201,7 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
         cls.fixture_number += 1
         number = cls.fixture_number
         cohorts = (
-            (2000, 2100, 12),
+            (2022, 2048, 8),
             (2024, 2024, 1), (2024, 2024, 2),
             (2023, 2025, 5), (2023, 2025, 6),
             (2023, 2026, 7), (2023, 2026, 8),
@@ -375,9 +375,9 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
         payload = {
             "description": "Custom election without representative restrictions.",
             "election_type": "CUSTOM",
-            "admission_year": 2000,
-            "academic_year": 2100,
-            "semester": 12,
+            "admission_year": 2022,
+            "academic_year": 2048,
+            "semester": 8,
             "duration_minutes": 30,
         }
 
@@ -390,9 +390,9 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
             self.assertEqual(response.status_code, 201, response.get_json())
             election = response.get_json()["election"]
             self.assertEqual(election["status"], "DRAFT")
-            self.assertEqual(election["admission_year"], 2000)
-            self.assertEqual(election["academic_year"], 2100)
-            self.assertEqual(election["semester"], 12)
+            self.assertEqual(election["admission_year"], 2022)
+            self.assertEqual(election["academic_year"], 2048)
+            self.assertEqual(election["semester"], 8)
             with psycopg.connect(self.conninfo) as conn:
                 with conn.cursor() as cur:
                     cur.execute(
@@ -400,6 +400,76 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
                         (election["id"],),
                     )
                     self.assertEqual(cur.fetchone()[0], "DRAFT")
+
+    def test_hod_dashboard_returns_live_branch_scoped_aggregate_counts(self):
+        """Overview numbers use current branch records and no student details."""
+        hod_account_id, branch_id = self._new_hod_election_fixture()
+
+        with psycopg.connect(self.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COUNT(*) FROM students WHERE branch_id = %s;",
+                    (branch_id,),
+                )
+                total_students = cur.fetchone()[0]
+
+                def add_election(title, status, close_interval):
+                    cur.execute(
+                        """
+                        INSERT INTO elections (
+                            title, election_type, branch_id, admission_year,
+                            academic_year, semester, duration_minutes, opens_at,
+                            closes_at, status, created_by
+                        ) VALUES (
+                            %s, 'CUSTOM', %s, 2024, 2024, 1, 30,
+                            CURRENT_TIMESTAMP - INTERVAL '10 minutes',
+                            CURRENT_TIMESTAMP + %s::interval, %s, %s
+                        ) RETURNING id;
+                        """,
+                        (title, branch_id, close_interval, status, hod_account_id),
+                    )
+                    return cur.fetchone()[0]
+
+                add_election(
+                    "Synthetic active HOD overview election",
+                    "OPEN",
+                    "10 minutes",
+                )
+                add_election(
+                    "Synthetic completed HOD overview election",
+                    "CLOSED",
+                    "-5 minutes",
+                )
+                expired_election_id = add_election(
+                    "Synthetic elapsed HOD overview election",
+                    "OPEN",
+                    "-1 minute",
+                )
+
+        response = self._hod_client(hod_account_id).get(
+            "/api/hod/dashboard",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        dashboard = response.get_json()
+        self.assertEqual(
+            dashboard["statistics"],
+            {
+                "total_students": total_students,
+                "active_elections": 1,
+                "completed_elections": 2,
+            },
+        )
+        self.assertNotIn("students", dashboard)
+        self.assertNotIn("ballots", dashboard)
+
+        with psycopg.connect(self.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT status FROM elections WHERE id = %s;",
+                    (expired_election_id,),
+                )
+                self.assertEqual(cur.fetchone()[0], "CLOSED")
 
     def test_hod_results_return_scoped_counts_winners_ties_and_zero_vote_outcomes(self):
         """HOD result aggregates remain election-scoped and reveal no voter identity."""

@@ -167,8 +167,6 @@ ANNUAL_REPRESENTATIVE_ELECTION_TYPES = ("CR", "FR")
 
 MIN_ADMISSION_YEAR = 2022
 MAX_ADMISSION_YEAR = 2048
-MIN_COHORT_YEAR = 2000
-MAX_COHORT_YEAR = 2100
 EMAIL_ADDRESS_PATTERN = re.compile(
     r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@"
     r"[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?"
@@ -195,8 +193,8 @@ def valid_admission_year(value):
 
 
 def valid_custom_election_year(value):
-    """Accept the full persisted cohort-year range for Custom elections."""
-    return type(value) is int and MIN_COHORT_YEAR <= value <= MAX_COHORT_YEAR
+    """Keep Custom election cohorts within the standard HOD academic range."""
+    return valid_admission_year(value)
 
 
 def representative_election_duplicate_message(election_type):
@@ -5860,10 +5858,10 @@ def create_hod_election():
             "message": "Invalid academic year."
         }), 400
 
-    if not 1 <= semester <= 12:
+    if not 1 <= semester <= 8:
         return jsonify({
             "status": "error",
-            "message": "Semester must be between 1 and 12."
+            "message": "Semester must be between 1 and 8."
         }), 400
 
     try:
@@ -6210,6 +6208,96 @@ def hod_election_availability():
         return jsonify({
             "status": "error",
             "message": "Could not check election availability.",
+        }), 503
+
+
+@app.get("/api/hod/dashboard")
+@limiter.limit("60 per minute")
+def hod_dashboard():
+    """Return aggregate, branch-scoped HOD overview statistics."""
+    auth_error = require_hod()
+    if auth_error:
+        return auth_error
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT h.branch_id, b.name
+                    FROM hod_assignments h
+                    JOIN branches b ON b.id = h.branch_id
+                    JOIN accounts a ON a.id = h.account_id
+                    WHERE h.account_id = %s
+                      AND a.is_active = TRUE
+                      AND b.is_active = TRUE;
+                """, (session["account_id"],))
+                branch = cur.fetchone()
+                if not branch:
+                    return jsonify({
+                        "status": "error",
+                        "message": "No active department assignment found.",
+                    }), 403
+
+                branch_id, branch_name = branch
+
+                # Keep the dashboard consistent with the elections directory:
+                # elapsed elections are officially closed before their counts
+                # are exposed as completed.
+                cur.execute("""
+                    UPDATE elections
+                    SET status = 'CLOSED'
+                    WHERE branch_id = %s
+                      AND election_type = ANY(%s::text[])
+                      AND status = 'OPEN'
+                      AND closes_at <= CURRENT_TIMESTAMP
+                    RETURNING id, title;
+                """, (branch_id, list(HOD_ELECTION_TYPES)))
+                for expired_id, expired_title in cur.fetchall():
+                    write_audit_event(cur, "HOD_ELECTION_AUTO_CLOSED", {
+                        "election_id": expired_id,
+                        "title": expired_title,
+                        "close_reason": "TIME_EXPIRED",
+                    }, expired_id)
+                    write_election_official_winners(cur, expired_id)
+                    write_election_result_commitment(cur, expired_id)
+
+                cur.execute("""
+                    SELECT
+                        (
+                            SELECT COUNT(*)
+                            FROM students s
+                            JOIN accounts a ON a.id = s.account_id
+                            WHERE s.branch_id = %s
+                              AND a.role = 'STUDENT'
+                        ) AS total_students,
+                        COUNT(*) FILTER (
+                            WHERE e.status = 'OPEN'
+                              AND e.opens_at <= CURRENT_TIMESTAMP
+                              AND e.closes_at > CURRENT_TIMESTAMP
+                        ) AS active_elections,
+                        COUNT(*) FILTER (
+                            WHERE e.status = 'CLOSED'
+                        ) AS completed_elections
+                    FROM elections e
+                    WHERE e.branch_id = %s
+                      AND e.election_type = ANY(%s::text[]);
+                """, (branch_id, branch_id, list(HOD_ELECTION_TYPES)))
+                total_students, active_elections, completed_elections = cur.fetchone()
+
+        return jsonify({
+            "status": "ok",
+            "branch": branch_name,
+            "statistics": {
+                "total_students": total_students,
+                "active_elections": active_elections,
+                "completed_elections": completed_elections,
+            },
+        }), 200
+    except Exception:
+        app.logger.exception("HOD dashboard retrieval failed")
+        return jsonify({
+            "status": "error",
+            "message": "Could not load dashboard statistics.",
         }), 503
 
 
@@ -8797,23 +8885,18 @@ def list_student_elections():
                                SELECT 1 FROM voter_participation vp
                                WHERE vp.election_id = e.id AND vp.student_id = %s
                            ) AS has_participated,
-                           EXISTS(
-                               SELECT 1 FROM voter_eligibility ve
-                               WHERE ve.election_id = e.id AND ve.student_id = %s
-                           ) AS is_eligible
+                           TRUE AS is_eligible
                     FROM elections e
+                    JOIN voter_eligibility ve
+                      ON ve.election_id = e.id AND ve.student_id = %s
                     LEFT JOIN branches b ON b.id = e.branch_id
                     WHERE (
                         e.status = 'OPEN'
                         AND e.opens_at <= CURRENT_TIMESTAMP
                         AND e.closes_at > CURRENT_TIMESTAMP
-                        AND EXISTS(
-                            SELECT 1 FROM voter_eligibility ve
-                            WHERE ve.election_id = e.id AND ve.student_id = %s
-                        )
                     ) OR e.status = 'CLOSED'
                     ORDER BY e.opens_at DESC, e.id DESC;
-                """, (student[0], student[0], student[0]))
+                """, (student[0], student[0]))
                 rows = cur.fetchall()
                 election_ids = [row[0] for row in rows]
                 candidates_by_election = {election_id: [] for election_id in election_ids}
@@ -8962,17 +9045,24 @@ def student_voting_history():
                 if not student:
                     return jsonify({"status": "error", "message": "Student profile was not found."}), 404
                 cur.execute("""
-                    SELECT e.id, e.title, e.election_type, e.closes_at, b.name, vp.recorded_at
-                    FROM voter_participation vp
-                    JOIN elections e ON e.id = vp.election_id
+                    SELECT e.id, e.title, e.description, e.election_type, e.status,
+                           e.opens_at, e.closes_at, b.name, vp.recorded_at
+                    FROM voter_eligibility ve
+                    JOIN elections e ON e.id = ve.election_id
                     LEFT JOIN branches b ON b.id = e.branch_id
-                    WHERE vp.student_id = %s
-                    ORDER BY vp.recorded_at DESC, e.id DESC;
+                    LEFT JOIN voter_participation vp
+                      ON vp.election_id = ve.election_id
+                     AND vp.student_id = ve.student_id
+                    WHERE ve.student_id = %s
+                    ORDER BY e.opens_at DESC, e.id DESC;
                 """, (student[0],))
                 history = [
-                    {"election_id": row[0], "title": row[1], "election_type": row[2],
-                     "closes_at": _isoformat(row[3]), "branch": row[4],
-                     "participated_at": _isoformat(row[5]), "participation_status": "RECORDED"}
+                    {"election_id": row[0], "title": row[1], "description": row[2] or "",
+                     "election_type": row[3], "status": row[4],
+                     "opens_at": _isoformat(row[5]), "closes_at": _isoformat(row[6]),
+                     "branch": row[7], "participated_at": _isoformat(row[8]),
+                     "participation_status": "VOTED" if row[8] else "NOT_VOTED",
+                     "is_eligible": True}
                     for row in cur.fetchall()
                 ]
         return jsonify({"status": "ok", "history": history}), 200
@@ -8984,11 +9074,11 @@ def student_voting_history():
 @app.get("/api/student/elections/<int:election_id>/results")
 @limiter.limit("60 per minute")
 def student_election_results(election_id):
-    """Return a closed election's official aggregate to every active student.
+    """Return a closed election's official aggregate to an eligible student.
 
-    Results are public after official closure, even for students who did not
-    vote.  The aggregate deliberately contains no ballots, voter identities,
-    or association between a participant and a candidate choice.
+    Eligible students can see the aggregate after official closure whether or
+    not they voted. The aggregate contains no ballots, voter identities, or
+    association between a participant and a candidate choice.
     """
     auth_error = require_student()
     if auth_error:
@@ -8999,14 +9089,28 @@ def student_election_results(election_id):
                 student = _student_record(cur, session["account_id"])
                 if not student:
                     return jsonify({"status": "error", "message": "Student profile was not found."}), 404
-                cur.execute("SELECT status FROM elections WHERE id = %s;", (election_id,))
-                if not cur.fetchone():
+                cur.execute("""
+                    SELECT e.status,
+                           EXISTS(
+                               SELECT 1
+                               FROM voter_eligibility ve
+                               WHERE ve.election_id = e.id AND ve.student_id = %s
+                           ) AS is_eligible
+                    FROM elections e
+                    WHERE e.id = %s;
+                """, (student[0], election_id))
+                election = cur.fetchone()
+                if not election:
                     return jsonify({
                         "status": "error",
                         "message": "Election not found.",
                     }), 404
-                cur.execute("SELECT status FROM elections WHERE id = %s;", (election_id,))
-                if cur.fetchone()[0] != "CLOSED":
+                if not election[1]:
+                    return jsonify({
+                        "status": "error",
+                        "message": "You are not eligible to view this election's results.",
+                    }), 403
+                if election[0] != "CLOSED":
                     return jsonify({
                         "status": "error",
                         "message": "Final results are available only after the election is closed.",

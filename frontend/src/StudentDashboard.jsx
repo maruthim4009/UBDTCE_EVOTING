@@ -30,6 +30,7 @@ function isOfficiallyClosed(election) {
   const closingTime = dateValue(election?.closes_at);
   return election?.status === "CLOSED" && closingTime > 0 && closingTime <= Date.now();
 }
+function isEligibleElection(election) { return election?.is_eligible === true; }
 function candidateLabel(candidate) { return candidate?.name || candidate?.usn || "Approved candidate"; }
 function candidateInitials(candidate) {
   return candidateLabel(candidate).split(" ").filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
@@ -41,15 +42,15 @@ function EmptyState({ icon: Icon, title, children }) {
 }
 
 function ResultCandidate({ candidate, isWinner, isTie }) {
-  const photo = candidatePhoto(candidate);
   const percentage = candidate?.vote_percentage ?? candidate?.percentage;
+  const symbol = candidate?.symbol;
+  const hasAssignedSymbol = Boolean(symbol?.glyph);
   return <article className={`student-result-candidate ${isWinner ? "is-winner" : ""}`}>
     <div className="student-result-candidate__identity">
-      <span className="student-person-avatar" aria-hidden="true">{photo ? <img src={photo} alt="" /> : candidateInitials(candidate)}</span>
-      <div><strong>{candidateLabel(candidate)}</strong><span>{candidate?.usn ? `USN: ${candidate.usn}` : "Approved candidate"}</span></div>
+      <div className="student-person-avatar student-result-candidate__avatar" style={{ fontSize: hasAssignedSymbol ? "22px" : undefined }} title={symbol?.label || "Election candidate"} aria-label={hasAssignedSymbol ? `Election symbol: ${symbol.label}` : "Election candidate"}>{hasAssignedSymbol ? symbol.glyph : <Vote size={20} aria-hidden="true" />}</div>
+      <div><strong>{candidate?.name || "Candidate"}</strong><span>{candidate?.usn ? `USN: ${candidate.usn}` : "USN unavailable"}</span></div>
     </div>
     <div className="student-result-candidate__meta">
-      <span className="student-symbol" title={candidate?.symbol?.label || "Election symbol"}>{candidate?.symbol?.glyph || "◌"}</span>
       <div className="student-result-candidate__votes"><strong>{candidate?.vote_count ?? "—"}</strong><span>votes</span>{percentage !== undefined && percentage !== null && <small>{percentage}%</small>}</div>
       {isWinner && <span className="student-winner-tag"><Trophy size={13} aria-hidden="true" />{isTie ? "Tied winner" : "Winner"}</span>}
     </div>
@@ -82,25 +83,23 @@ export default function StudentDashboard({ currentUser, onLogout }) {
   ];
   const activeItem = menuItems.find((item) => item.id === activePage);
   const confirmationElection = voteConfirmation ? elections.find((election) => election.id === voteConfirmation.electionId) : null;
-  const activeElections = useMemo(() => elections.filter((election) => election.status === "OPEN"), [elections]);
-  const completedElections = useMemo(() => elections.filter(isOfficiallyClosed).sort((left, right) => dateValue(right.closes_at) - dateValue(left.closes_at)), [elections]);
-  const historyItems = useMemo(() => {
-    const participation = new Map(history.map((item) => [item.election_id, item]));
-    return elections
-      .filter((election) => isOfficiallyClosed(election) || participation.has(election.id) || election.has_participated)
-      .map((election) => {
-        const participationRecord = participation.get(election.id);
-        return {
-          ...election,
-          participatedAt: participationRecord?.participated_at,
-          participated: Boolean(participationRecord || election.has_participated),
-        };
-      })
+  const eligibleElections = useMemo(() => elections.filter(isEligibleElection), [elections]);
+  const activeElections = useMemo(() => eligibleElections.filter((election) => election.status === "OPEN"), [eligibleElections]);
+  const completedElections = useMemo(() => eligibleElections.filter(isOfficiallyClosed).sort((left, right) => dateValue(right.closes_at) - dateValue(left.closes_at)), [eligibleElections]);
+  const historyItems = useMemo(() => (
+    history
+      .filter(isEligibleElection)
+      .map((item) => ({
+        ...item,
+        id: item.election_id,
+        participatedAt: item.participated_at,
+        participated: item.participation_status === "VOTED",
+      }))
       .sort((left, right) => {
         if (left.participated !== right.participated) return left.participated ? -1 : 1;
         return dateValue(right.participatedAt || right.closes_at) - dateValue(left.participatedAt || left.closes_at);
-      });
-  }, [elections, history]);
+      })
+  ), [history]);
 
   async function loadClosedElectionResults(closedElections, signal) {
     if (!closedElections.length) { setElectionResults({}); return; }
@@ -129,7 +128,7 @@ export default function StudentDashboard({ currentUser, onLogout }) {
       if (electionsResult.status === "fulfilled") {
         const nextElections = Array.isArray(electionsResult.value.elections) ? electionsResult.value.elections : [];
         setElections(nextElections);
-        await loadClosedElectionResults(nextElections.filter(isOfficiallyClosed).sort((left, right) => dateValue(right.closes_at) - dateValue(left.closes_at)), signal);
+        await loadClosedElectionResults(nextElections.filter((election) => isEligibleElection(election) && isOfficiallyClosed(election)).sort((left, right) => dateValue(right.closes_at) - dateValue(left.closes_at)), signal);
       } else unavailable.push("eligible elections");
       if (unavailable.length) setError(`Some information could not be loaded (${unavailable.join(", ")}). Available sections are still usable.`);
     } finally { if (!signal?.aborted) setLoading(false); }
@@ -149,7 +148,7 @@ export default function StudentDashboard({ currentUser, onLogout }) {
       const response = await apiFetch("/student/elections");
       const nextElections = Array.isArray(response.elections) ? response.elections : [];
       setElections(nextElections);
-      await loadClosedElectionResults(nextElections.filter(isOfficiallyClosed).sort((left, right) => dateValue(right.closes_at) - dateValue(left.closes_at)));
+      await loadClosedElectionResults(nextElections.filter((election) => isEligibleElection(election) && isOfficiallyClosed(election)).sort((left, right) => dateValue(right.closes_at) - dateValue(left.closes_at)));
       setMessage("Official election results refreshed.");
     } catch (requestError) { setError(requestError.message || "Official election results could not be refreshed."); }
     finally { setResultsRefreshing(false); }
@@ -199,14 +198,14 @@ export default function StudentDashboard({ currentUser, onLogout }) {
           })}</div>}</section>}
           {activePage === "history" && <section className="student-page-card" aria-labelledby="election-history-heading">
             <header className="student-page-header">
-              <div><span className="student-panel__eyebrow">PARTICIPATION RECORD</span><h2 id="election-history-heading">Election history</h2><p>This record shows only whether you participated. It never reveals a candidate choice or another student’s voting information.</p></div>
+              <div><span className="student-panel__eyebrow">PARTICIPATION RECORD</span><h2 id="election-history-heading">Election history</h2><p>This record lists only elections for which you were officially eligible. It never reveals a candidate choice or another student’s voting information.</p></div>
               <History size={28} aria-hidden="true" />
             </header>
-            {historyItems.length === 0 ? <EmptyState icon={History} title="No election records yet">Your recorded participation and closed eligible elections will appear here.</EmptyState> : <div className="student-history-records">
+            {historyItems.length === 0 ? <EmptyState icon={History} title="No election records yet">Your eligible election history will appear here.</EmptyState> : <div className="student-history-records">
               {historyItems.map((item) => <article key={item.id} className="student-history-card">
                 <header className="student-history-card__header">
                   <div className="student-history-card__title"><div className="student-card-labels"><span className="student-election-type">{item.election_type || "Election"}</span>{item.branch && <span className="student-history-branch">{item.branch}</span>}</div><h3>{item.title}</h3>{item.description && <p>{item.description}</p>}</div>
-                  <div className="student-history-card__status"><span className={`student-status-badge ${item.participated ? "is-voted" : "is-muted"}`}>{item.participated ? "Vote cast" : "Not participated"}</span>{item.participatedAt && <small>Vote cast {formatDate(item.participatedAt, { dateStyle: "medium", timeStyle: "short" })}</small>}</div>
+                  <div className="student-history-card__status"><span className={`student-status-badge ${item.participated ? "is-voted" : "is-muted"}`}>{item.participated ? "Voted" : "Not Voted"}</span>{item.participatedAt && <small>Voted {formatDate(item.participatedAt, { dateStyle: "medium", timeStyle: "short" })}</small>}</div>
                 </header>
                 <div className="student-history-card__schedule">
                   <div><span className="student-history-schedule-icon is-open"><CalendarDays size={17} aria-hidden="true" /></span><div><small>Opened</small><strong>{formatDate(item.opens_at, { dateStyle: "medium", timeStyle: "short" })}</strong></div></div>
@@ -215,7 +214,7 @@ export default function StudentDashboard({ currentUser, onLogout }) {
               </article>)}
             </div>}
           </section>}
-          {activePage === "results" && <section className="student-page-card student-results-page" aria-labelledby="election-results-heading"><header className="student-page-header"><div><span className="student-panel__eyebrow">OFFICIAL ELECTION OUTCOMES</span><h2 id="election-results-heading">Election results</h2><p>Results are displayed only when the existing backend returns an official result for an election that is closed. Ongoing and upcoming elections are never included.</p></div><button type="button" className="student-refresh-button" onClick={() => void refreshResults()} disabled={resultsRefreshing}>{resultsRefreshing ? <span className="student-loading-spinner" /> : <RefreshCw size={16} aria-hidden="true" />}{resultsRefreshing ? "Refreshing" : "Refresh results"}</button></header>{completedElections.length === 0 ? <EmptyState icon={Trophy} title="No closed election results">Official results will appear here after an eligible election has closed and the backend makes its final result available.</EmptyState> : <div className="student-results-list">{completedElections.map((election) => { const result = electionResults[election.id]; const winnerIds = new Set((result?.winners || []).map((candidate) => candidate.id)); return <article key={election.id} className="student-result-card"><header className="student-result-card__header"><div><div className="student-card-labels"><span className="student-election-type">{election.election_type || "Election"}</span><span className="student-status-badge is-closed">Closed</span></div><h3>{election.title}</h3><p><CalendarDays size={15} aria-hidden="true" /> Closed {formatDate(election.closes_at)}</p></div>{result ? <span className="student-results-declared"><Award size={16} aria-hidden="true" /> Election Results Declared</span> : <span className="student-status-badge is-muted">Awaiting official data</span>}</header>{result ? <><div className="student-result-summary"><div><span>{result.is_tie ? "TIED RESULT" : "OFFICIAL WINNER"}</span><strong>{result.is_tie ? "A tie has been declared" : candidateLabel(result.winners?.[0])}</strong><p>{result.is_tie ? "The backend identified multiple candidates with the official leading result." : "Winner information is provided by the election result service."}</p></div><dl><div><dt>Ballots counted</dt><dd>{result.ballot_count ?? "—"}</dd></div><div><dt>Turnout</dt><dd>{result.turnout_percentage !== undefined ? `${result.turnout_percentage}%` : "—"}</dd></div></dl></div><div className="student-result-candidates">{(result.candidates || []).map((candidate) => <ResultCandidate key={candidate.id} candidate={candidate} isWinner={winnerIds.has(candidate.id)} isTie={Boolean(result.is_tie)} />)}</div></> : <div className="student-result-unavailable"><ShieldCheck size={21} aria-hidden="true" /><div><strong>Official results are not currently available</strong><p>This portal will show verified result data only after it is released by the existing election backend.</p></div></div>}</article>; })}</div>}</section>}
+          {activePage === "results" && <section className="student-page-card student-results-page" aria-labelledby="election-results-heading"><header className="student-page-header"><div><span className="student-panel__eyebrow">OFFICIAL ELECTION OUTCOMES</span><h2 id="election-results-heading">Election results</h2></div><button type="button" className="student-refresh-button" onClick={() => void refreshResults()} disabled={resultsRefreshing}>{resultsRefreshing ? <span className="student-loading-spinner" /> : <RefreshCw size={16} aria-hidden="true" />}{resultsRefreshing ? "Refreshing" : "Refresh results"}</button></header>{completedElections.length === 0 ? <EmptyState icon={Trophy} title="No closed election results">Official results will appear here after an eligible election has closed and the backend makes its final result available.</EmptyState> : <div className="student-results-list">{completedElections.map((election) => { const result = electionResults[election.id]; const winnerIds = new Set((result?.winners || []).map((candidate) => candidate.id)); return <article key={election.id} className="student-result-card"><header className="student-result-card__header"><div><div className="student-card-labels"><span className="student-election-type">{election.election_type || "Election"}</span><span className="student-status-badge is-closed">Closed</span></div><h3>{election.title}</h3><p><CalendarDays size={15} aria-hidden="true" /> Closed {formatDate(election.closes_at)}</p></div>{result ? <span className="student-results-declared"><Award size={16} aria-hidden="true" /> Election Results Declared</span> : <span className="student-status-badge is-muted">Awaiting official data</span>}</header>{result ? <><div className="student-result-summary"><div><span>{result.is_tie ? "TIED RESULT" : "OFFICIAL WINNER"}</span><strong>{result.is_tie ? "A tie has been declared" : candidateLabel(result.winners?.[0])}</strong>{result.is_tie && <p>The backend identified multiple candidates with the official leading result.</p>}</div><dl><div><dt>Ballots counted</dt><dd>{result.ballot_count ?? "—"}</dd></div><div><dt>Turnout</dt><dd>{result.turnout_percentage !== undefined ? `${result.turnout_percentage}%` : "—"}</dd></div></dl></div><div className="student-result-candidates">{(result.candidates || []).map((candidate) => <ResultCandidate key={candidate.id} candidate={candidate} isWinner={winnerIds.has(candidate.id)} isTie={Boolean(result.is_tie)} />)}</div></> : <div className="student-result-unavailable"><ShieldCheck size={21} aria-hidden="true" /><div><strong>Official results are not currently available</strong><p>This portal will show verified result data only after it is released by the existing election backend.</p></div></div>}</article>; })}</div>}</section>}
           {activePage === "profile" && <section className="student-profile-page" aria-labelledby="my-profile-heading"><header className="student-profile-hero"><span className="student-person-avatar student-person-avatar--hero">{initials || "S"}</span><div><span className="student-panel__eyebrow">STUDENT ACCOUNT</span><h2 id="my-profile-heading">{studentName}</h2><p>{profile?.email || currentUser?.email || "Email not available"}</p></div><span className={`student-status-badge ${profile?.is_active ? "is-voted" : "is-muted"}`}>{profile?.is_active ? "Active account" : "Account status unavailable"}</span></header><div className="student-profile-details-card"><div className="student-panel__heading"><div><span className="student-panel__eyebrow">PROFILE INFORMATION</span><h3>Academic details</h3></div><GraduationCap size={24} aria-hidden="true" /></div><dl className="student-profile-grid">{profileFields.map(([label, value]) => <div key={label}><dt>{label === "Email" ? <Mail size={15} aria-hidden="true" /> : label === "Department" ? <BookOpen size={15} aria-hidden="true" /> : null}{label}</dt><dd>{value || "—"}</dd></div>)}</dl></div></section>}
         </>}
         <footer className="student-footer"><span>UBDTCE Secure E-Voting System</span><span>Student Portal</span></footer>
