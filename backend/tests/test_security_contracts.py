@@ -35,6 +35,7 @@ from app import (
     deliver_email,
     student_activation_link,
     valid_admission_year,
+    valid_custom_election_year,
     valid_email_address,
     create_principal_election,
     list_principal_election_candidates,
@@ -419,6 +420,27 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertIn("const firstClosedElection = nextElections.find(", hod_dashboard)
         self.assertIn("await loadResult(firstClosedElection.id)", hod_dashboard)
 
+    def test_hod_results_can_reach_an_elapsed_open_election(self):
+        """The picker must reach the endpoint that atomically closes it."""
+        root = Path(__file__).resolve().parents[2]
+        hod_dashboard = (root / "frontend" / "src" / "HODDashboard.jsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("function hasFinalResult(election)", hod_dashboard)
+        self.assertIn('election?.status !== "OPEN"', hod_dashboard)
+        self.assertIn("closed: elections.filter(hasFinalResult)", hod_dashboard)
+        self.assertIn("await loadHodElections();", hod_dashboard)
+
+    def test_principal_conduct_status_uses_only_persisted_states(self):
+        root = Path(__file__).resolve().parents[2]
+        principal_app = (root / "frontend" / "src" / "App.jsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('label: "Ready for Publishing"', principal_app)
+        self.assertIn('if (status === "SCHEDULED")', principal_app)
+        self.assertIn('if (status === "OPEN")', principal_app)
+        self.assertIn('if (status === "CLOSED")', principal_app)
+
     def test_principal_selection_continuation_is_checked_server_side(self):
         source = inspect.getsource(continue_principal_representative_selection)
         self.assertIn("college_election_representative_selections", source)
@@ -517,6 +539,7 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
                 "009_custom_branch_elections",
                 "010_custom_branch_election_cohort",
                 "011_college_election_workflow",
+                "012_hod_representative_election_uniqueness",
             ],
         )
         self.assertEqual(list(pending_migrations({})), list(MIGRATIONS))
@@ -575,9 +598,52 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
     def test_custom_branch_elections_use_a_cohort_without_annual_cr_fr_limit(self):
         source = inspect.getsource(create_hod_election)
         self.assertIn("if election_type in ANNUAL_REPRESENTATIVE_ELECTION_TYPES", source)
+        self.assertIn("valid_custom_election_year", source)
         self.assertIn("s.admission_year = %s", source)
         self.assertIn("s.academic_year = %s", source)
         self.assertNotIn("Custom branch elections cannot be limited", source)
+
+    def test_custom_election_years_use_the_full_persisted_cohort_range(self):
+        self.assertTrue(valid_custom_election_year(2000))
+        self.assertTrue(valid_custom_election_year(2100))
+        self.assertFalse(valid_custom_election_year(1999))
+        self.assertFalse(valid_custom_election_year(2101))
+        self.assertFalse(valid_custom_election_year("2024"))
+
+    def test_temporary_messages_share_one_five_second_timer_per_portal(self):
+        root = Path(__file__).resolve().parents[2]
+        hook = (root / "frontend" / "src" / "useTemporaryMessageState.js").read_text(
+            encoding="utf-8"
+        )
+        for filename in ("App.jsx", "HODDashboard.jsx", "StudentDashboard.jsx"):
+            source = (root / "frontend" / "src" / filename).read_text(
+                encoding="utf-8"
+            )
+            self.assertIn('from "./useTemporaryMessageState"', source)
+            self.assertNotIn("clearMessageAfter", source)
+        self.assertIn("TEMPORARY_MESSAGE_DURATION_MS = 5000", hook)
+        self.assertIn("clearTimer();", hook)
+        self.assertIn("window.clearTimeout", hook)
+
+    def test_cr_fr_duplicate_guard_uses_the_admission_batch_not_semester(self):
+        root = Path(__file__).resolve().parents[2]
+        source = inspect.getsource(create_hod_election)
+        schema = (root / "backend" / "schema.sql").read_text(encoding="utf-8")
+        migration = (
+            root / "backend" / "hod_representative_election_uniqueness_migration.sql"
+        ).read_text(encoding="utf-8")
+        hod_dashboard = (root / "frontend" / "src" / "HODDashboard.jsx").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("{branch_id}:{admission_year}:{academic_year}:{election_type}", source)
+        self.assertIn("representative_election_exists(", source)
+        self.assertIn("uq_elections_branch_admission_academic_representative", schema)
+        self.assertIn("(branch_id, admission_year, academic_year, election_type)", migration)
+        self.assertNotIn("semester", migration.split("ON elections", 1)[1].split("WHERE", 1)[0])
+        self.assertIn("status <> 'CANCELLED'", migration)
+        self.assertIn("/elections/availability?", hod_dashboard)
+        self.assertIn("electionAvailabilityChecking", hod_dashboard)
 
 
 if __name__ == "__main__":

@@ -271,6 +271,14 @@ CREATE INDEX idx_voter_eligibility_student_election
 CREATE INDEX idx_elections_branch_type_status
     ON elections (branch_id, election_type, status, id);
 
+  -- CR and FR election slots are unique per branch, admission batch, and
+  -- academic year. Semester is intentionally omitted: either semester may be
+  -- selected, but a non-cancelled election consumes the annual cohort slot.
+  CREATE UNIQUE INDEX uq_elections_branch_admission_academic_representative
+      ON elections (branch_id, admission_year, academic_year, election_type)
+      WHERE election_type IN ('CR', 'FR')
+        AND status <> 'CANCELLED';
+
 CREATE INDEX idx_audit_election
     ON audit_events (election_id, id);
 

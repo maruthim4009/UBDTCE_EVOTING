@@ -159,14 +159,16 @@ COLLEGE_ELECTION_POLICIES = {
 COLLEGE_ELECTION_TYPES = tuple(COLLEGE_ELECTION_POLICIES)
 
 # HOD elections are branch-owned and use a selected academic cohort. CR and FR
-# elections are limited to one election of each type per branch and academic
-# year; CUSTOM elections are intentionally not part of that annual
-# representative-election limit.
+# elections are limited to one election of each type per branch, admission
+# batch, and academic year. CUSTOM elections are intentionally not part of
+# that representative-election limit.
 HOD_ELECTION_TYPES = ("CR", "FR", "CUSTOM")
 ANNUAL_REPRESENTATIVE_ELECTION_TYPES = ("CR", "FR")
 
 MIN_ADMISSION_YEAR = 2022
 MAX_ADMISSION_YEAR = 2048
+MIN_COHORT_YEAR = 2000
+MAX_COHORT_YEAR = 2100
 EMAIL_ADDRESS_PATTERN = re.compile(
     r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@"
     r"[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?"
@@ -190,6 +192,37 @@ def valid_email_address(value):
 
 def valid_admission_year(value):
     return type(value) is int and MIN_ADMISSION_YEAR <= value <= MAX_ADMISSION_YEAR
+
+
+def valid_custom_election_year(value):
+    """Accept the full persisted cohort-year range for Custom elections."""
+    return type(value) is int and MIN_COHORT_YEAR <= value <= MAX_COHORT_YEAR
+
+
+def representative_election_duplicate_message(election_type):
+    """Return the consistent CR/FR cohort-conflict message for HOD APIs."""
+    return (
+        f"{election_type} election already exists for this admission batch and "
+        f"academic year. You cannot create another {election_type} election "
+        "in a different semester."
+    )
+
+
+def representative_election_exists(
+    cur, branch_id, admission_year, academic_year, election_type
+):
+    """Find a non-cancelled CR/FR election without considering its semester."""
+    cur.execute("""
+        SELECT id, title, status
+        FROM elections
+        WHERE branch_id = %s
+          AND admission_year = %s
+          AND academic_year = %s
+          AND election_type = %s
+          AND status <> 'CANCELLED'
+        LIMIT 1;
+    """, (branch_id, admission_year, academic_year, election_type))
+    return cur.fetchone()
 
 
 def candidate_symbol_payload(symbol_key):
@@ -607,7 +640,8 @@ def write_election_official_winners(cur, election_id):
                END,
                CASE WHEN winner_count.count > 1 THEN 'TIED' ELSE 'WINNER' END
         FROM candidate_totals, top_total, ballot_total, winner_count
-        WHERE candidate_totals.vote_count = top_total.vote_count;
+        WHERE candidate_totals.vote_count = top_total.vote_count
+          AND top_total.vote_count > 0;
     """, (election_id, election_id, election_id))
 
 
@@ -5808,13 +5842,19 @@ def create_hod_election():
             "message": "Select a valid admission year, academic year, and semester."
         }), 400
 
-    if not valid_admission_year(admission_year):
+    valid_election_year = (
+        valid_custom_election_year
+        if election_type == "CUSTOM"
+        else valid_admission_year
+    )
+
+    if not valid_election_year(admission_year):
         return jsonify({
             "status": "error",
             "message": "Invalid admission year."
         }), 400
 
-    if not valid_admission_year(academic_year):
+    if not valid_election_year(academic_year):
         return jsonify({
             "status": "error",
             "message": "Invalid academic year."
@@ -5853,29 +5893,28 @@ def create_hod_election():
 
                 if election_type in ANNUAL_REPRESENTATIVE_ELECTION_TYPES:
                     # A transaction-scoped advisory lock serializes this exact
-                    # branch/type/academic-year check, including when no row
-                    # exists yet. It prevents two concurrent HOD requests from
-                    # creating a second CR or FR election for the same year.
+                    # branch/type/admission-batch/academic-year check,
+                    # including when no row exists yet. It complements the
+                    # partial unique index and gives a clear conflict response
+                    # for concurrent HOD requests.
                     cur.execute(
                         "SELECT pg_advisory_xact_lock(hashtext(%s));",
-                        (f"hod-annual-election:{branch_id}:{election_type}:{academic_year}",),
+                        (
+                            "hod-representative-election:"
+                            f"{branch_id}:{admission_year}:{academic_year}:{election_type}",
+                        ),
                     )
-                    cur.execute("""
-                        SELECT id, title, status
-                        FROM elections
-                        WHERE branch_id = %s
-                          AND election_type = %s
-                          AND academic_year = %s
-                        LIMIT 1;
-                    """, (branch_id, election_type, academic_year))
-                    existing_annual_election = cur.fetchone()
+                    existing_annual_election = representative_election_exists(
+                        cur,
+                        branch_id,
+                        admission_year,
+                        academic_year,
+                        election_type,
+                    )
                     if existing_annual_election:
                         return jsonify({
                             "status": "error",
-                            "message": (
-                                f"A {election_type} election ({existing_annual_election[1]}) already exists "
-                                f"for the {academic_year} academic year in this branch."
-                            ),
+                            "message": representative_election_duplicate_message(election_type),
                         }), 409
 
                 # Every HOD election uses the selected cohort. Custom
@@ -5914,6 +5953,7 @@ def create_hod_election():
                         duration_minutes,
                         opens_at,
                         closes_at,
+                        status,
                         created_by
                     )
                     VALUES (
@@ -5922,6 +5962,7 @@ def create_hod_election():
                         CURRENT_TIMESTAMP + (
                             %s * INTERVAL '1 minute'
                         ),
+                        'DRAFT',
                         %s
                     )
                     RETURNING id;
@@ -5996,6 +6037,17 @@ def create_hod_election():
             }
         }), 201
 
+    except psycopg.errors.UniqueViolation as exc:
+        if exc.diag.constraint_name == "uq_elections_branch_admission_academic_representative":
+            return jsonify({
+                "status": "error",
+                "message": representative_election_duplicate_message(election_type),
+            }), 409
+        app.logger.exception("HOD election creation failed")
+        return jsonify({
+            "status": "error",
+            "message": "Could not create the election."
+        }), 503
     except Exception:
         app.logger.exception("HOD election creation failed")
         return jsonify({
@@ -6088,6 +6140,77 @@ def update_hod_election(election_id):
     except Exception:
         app.logger.exception("HOD election update failed")
         return jsonify({"status": "error", "message": "Could not update the election."}), 503
+
+
+@app.get("/api/hod/elections/availability")
+@limiter.limit("60 per minute")
+def hod_election_availability():
+    """Report whether the selected CR/FR cohort slot is still available."""
+    auth_error = require_hod()
+    if auth_error:
+        return auth_error
+
+    election_type = request.args.get("election_type", "").upper()
+    try:
+        admission_year = int(request.args.get("admission_year", ""))
+        academic_year = int(request.args.get("academic_year", ""))
+    except (TypeError, ValueError):
+        return jsonify({
+            "status": "error",
+            "message": "Select a valid admission year and academic year.",
+        }), 400
+
+    if election_type not in ANNUAL_REPRESENTATIVE_ELECTION_TYPES:
+        return jsonify({
+            "status": "error",
+            "message": "Availability can be checked only for CR or FR elections.",
+        }), 400
+    if not valid_admission_year(admission_year) or not valid_admission_year(academic_year):
+        return jsonify({
+            "status": "error",
+            "message": "Select a valid admission year and academic year.",
+        }), 400
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT h.branch_id
+                    FROM hod_assignments h
+                    JOIN branches b ON b.id = h.branch_id
+                    JOIN accounts a ON a.id = h.account_id
+                    WHERE h.account_id = %s
+                      AND a.is_active = TRUE
+                      AND b.is_active = TRUE;
+                """, (session["account_id"],))
+                branch = cur.fetchone()
+                if not branch:
+                    return jsonify({
+                        "status": "error",
+                        "message": "No active department assignment found.",
+                    }), 403
+
+                existing_election = representative_election_exists(
+                    cur,
+                    branch[0],
+                    admission_year,
+                    academic_year,
+                    election_type,
+                )
+
+        if existing_election:
+            return jsonify({
+                "status": "ok",
+                "available": False,
+                "message": representative_election_duplicate_message(election_type),
+            }), 200
+        return jsonify({"status": "ok", "available": True}), 200
+    except Exception:
+        app.logger.exception("HOD election availability check failed")
+        return jsonify({
+            "status": "error",
+            "message": "Could not check election availability.",
+        }), 503
 
 
 @app.get("/api/hod/elections")
@@ -8502,7 +8625,7 @@ def _election_result_payload(cur, election_id):
     """Build a result without selecting voter identities or ballot links."""
     cur.execute("""
         SELECT e.id, e.title, e.description, e.election_type, e.status, e.opens_at, e.closes_at,
-               b.name, e.position_name
+               b.name, e.position_name, e.admission_year, e.academic_year, e.semester
         FROM elections e
         LEFT JOIN branches b ON b.id = e.branch_id
         WHERE e.id = %s;
@@ -8537,9 +8660,15 @@ def _election_result_payload(cur, election_id):
     cur.execute("""
         SELECT candidate_id, vote_count, vote_percentage, winner_status
         FROM election_official_winners
-        WHERE election_id = %s;
+        WHERE election_id = %s AND vote_count > 0;
     """, (election_id,))
-    official_winners = {row[0]: row[1:] for row in cur.fetchall()}
+    # psycopg exposes NUMERIC columns as Decimal. Convert the persisted
+    # percentage at the API boundary so winner and non-winner rows use the
+    # same JSON number type (rather than a mix of strings and numbers).
+    official_winners = {
+        row[0]: (int(row[1]), float(row[2]), row[3])
+        for row in cur.fetchall()
+    }
 
     candidates = [
         {
@@ -8562,7 +8691,12 @@ def _election_result_payload(cur, election_id):
     ]
     # Historical closed records are still shown truthfully while the first
     # authorized close/result action backfills their persisted declaration.
-    if election[4] == "CLOSED" and not official_winners and candidates:
+    if (
+        election[4] == "CLOSED"
+        and not official_winners
+        and candidates
+        and candidates[0]["vote_count"] > 0
+    ):
         top_votes = candidates[0]["vote_count"]
         winners = [item for item in candidates if item["vote_count"] == top_votes]
         for item in winners:
@@ -8583,6 +8717,9 @@ def _election_result_payload(cur, election_id):
             "position_label": election[8] or COLLEGE_ELECTION_POLICIES.get(
                 election[3], {"label": election[3]}
             )["label"],
+            "admission_year": election[9],
+            "academic_year": election[10],
+            "semester": election[11],
         },
         "candidates": candidates,
         "eligible_voters": eligible_voters,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import useTemporaryMessageState from "./useTemporaryMessageState";
 import "./HODDashboard.css";
 
 const ROOT_API_BASE = (
@@ -8,11 +9,13 @@ const ROOT_API_BASE = (
 const API_BASE = `${ROOT_API_BASE}/hod`;
 
 const admissionYears = Array.from({ length: 27 }, (_, index) => 2022 + index);
+const customElectionYears = Array.from({ length: 101 }, (_, index) => 2000 + index);
 const defaultAdmissionYear = String(
   Math.min(2048, Math.max(2022, new Date().getFullYear()))
 );
 
 const semesters = [1, 2, 3, 4, 5, 6, 7, 8];
+const customElectionSemesters = Array.from({ length: 12 }, (_, index) => index + 1);
 
 async function readResponse(response) {
   const data = await response.json().catch(() => ({}));
@@ -28,6 +31,14 @@ async function readResponse(response) {
 
 function formatElectionDate(value) {
   return value ? new Date(value).toLocaleString() : "—";
+}
+
+function hasFinalResult(election) {
+  if (election?.status === "CLOSED") return true;
+  if (election?.status !== "OPEN") return false;
+
+  const closesAt = Date.parse(election.closes_at);
+  return Number.isFinite(closesAt) && closesAt <= Date.now();
 }
 
 function candidateInitials(candidate) {
@@ -47,9 +58,9 @@ export default function HODDashboard({ currentUser, onLogout }) {
 
   const [students, setStudents] = useState([]);
   const [studentLoading, setStudentLoading] = useState(false);
-  const [studentListError, setStudentListError] = useState("");
-  const [studentError, setStudentError] = useState("");
-  const [studentMessage, setStudentMessage] = useState("");
+  const [studentListError, setStudentListError] = useTemporaryMessageState("");
+  const [studentError, setStudentError] = useTemporaryMessageState("");
+  const [studentMessage, setStudentMessage] = useTemporaryMessageState("");
 
   const [studentSearch, setStudentSearch] = useState("");
   const [filterYear, setFilterYear] = useState("");
@@ -71,22 +82,26 @@ export default function HODDashboard({ currentUser, onLogout }) {
 
   const [studentSubmitting, setStudentSubmitting] = useState(false);
   const [studentActionBusy, setStudentActionBusy] = useState(false);
-  const [individualAddMessage, setIndividualAddMessage] = useState("");
+  const [individualAddMessage, setIndividualAddMessage] = useTemporaryMessageState("");
 
   const [importYear, setImportYear] = useState(defaultAdmissionYear);
   const [importAcademicYear, setImportAcademicYear] = useState("");
   const [importSemester, setImportSemester] = useState("");
   const [importFile, setImportFile] = useState(null);
-  const [importMessage, setImportMessage] = useState("");
+  const [importMessage, setImportMessage] = useTemporaryMessageState("");
   const [importing, setImporting] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
   const [elections, setElections] = useState([]);
   const [electionsLoading, setElectionsLoading] = useState(false);
-  const [electionError, setElectionError] = useState("");
-  const [electionMessage, setElectionMessage] = useState("");
+  const [electionError, setElectionError] = useTemporaryMessageState("");
+  const [electionMessage, setElectionMessage] = useTemporaryMessageState("");
   const [electionForm, setElectionForm] = useState({
     title: "", description: "", election_type: "CR", admission_year: "", academic_year: "", semester: "", duration_minutes: "30",
   });
+  const [electionAvailability, setElectionAvailability] = useState({
+    key: "", available: null, message: "",
+  });
+  const [electionAvailabilityNotice, setElectionAvailabilityNotice] = useTemporaryMessageState("");
   const [selectedElectionId, setSelectedElectionId] = useState("");
   const [candidates, setCandidates] = useState([]);
   const [candidateUsn, setCandidateUsn] = useState("");
@@ -94,22 +109,9 @@ export default function HODDashboard({ currentUser, onLogout }) {
   const [candidateSymbols, setCandidateSymbols] = useState([]);
   const [candidateSymbolKey, setCandidateSymbolKey] = useState("book");
   const [result, setResult] = useState(null);
+  const [resultLoading, setResultLoading] = useState(false);
   const [electionActionKey, setElectionActionKey] = useState("");
-  const transientTimerIds = useRef(new Set());
-
-  function clearMessageAfter(setter, delay) {
-    const timerId = window.setTimeout(() => {
-      transientTimerIds.current.delete(timerId);
-      setter("");
-    }, delay);
-    transientTimerIds.current.add(timerId);
-  }
-
-  useEffect(() => () => {
-    transientTimerIds.current.forEach((timerId) => window.clearTimeout(timerId));
-    transientTimerIds.current.clear();
-  }, []);
-
+  const resultRequestId = useRef(0);
   const menuItems = [
     { id: "overview", icon: "▦", label: "Overview" },
     { id: "students", icon: "♙", label: "Student Management" },
@@ -125,20 +127,80 @@ export default function HODDashboard({ currentUser, onLogout }) {
   const electionGroups = useMemo(() => ({
     ongoing: elections.filter((election) => election.status === "OPEN"),
     upcoming: elections.filter((election) => ["DRAFT", "SCHEDULED"].includes(election.status)),
-    closed: elections.filter((election) => election.status === "CLOSED"),
+    // A server-side result request closes an elapsed OPEN election atomically
+    // before calculating its result. Include it here so that path is actually
+    // reachable from the HOD Results page.
+    closed: elections.filter(hasFinalResult),
   }), [elections]);
-  const unavailableAnnualElectionTypes = useMemo(() => new Set(
-    elections
-      .filter((election) => (
-        ["CR", "FR"].includes(election.election_type)
-        && String(election.academic_year) === String(electionForm.academic_year)
-      ))
-      .map((election) => election.election_type)
-  ), [elections, electionForm.academic_year]);
-  const annualElectionUnavailable = (
-    ["CR", "FR"].includes(electionForm.election_type)
-    && unavailableAnnualElectionTypes.has(electionForm.election_type)
+  const representativeElectionSelected = ["CR", "FR"].includes(electionForm.election_type);
+  const electionAvailabilityKey = (
+    representativeElectionSelected
+    && electionForm.admission_year
+    && electionForm.academic_year
+    && electionForm.semester
+      ? [
+        electionForm.election_type,
+        electionForm.admission_year,
+        electionForm.academic_year,
+        electionForm.semester,
+      ].join(":")
+      : ""
   );
+  const electionAvailabilityChecking = (
+    Boolean(electionAvailabilityKey)
+    && electionAvailability.key !== electionAvailabilityKey
+  );
+  const annualElectionUnavailable = (
+    Boolean(electionAvailabilityKey)
+    && electionAvailability.key === electionAvailabilityKey
+    && electionAvailability.available === false
+  );
+
+  useEffect(() => {
+    if (!electionAvailabilityKey) {
+      setElectionAvailabilityNotice("");
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const [election_type, admission_year, academic_year] = electionAvailabilityKey.split(":");
+    setElectionAvailabilityNotice(`Checking ${election_type} election availability…`);
+
+    async function checkElectionAvailability() {
+      try {
+        const params = new URLSearchParams({ election_type, admission_year, academic_year });
+        const data = await readResponse(await fetch(
+          `${API_BASE}/elections/availability?${params.toString()}`,
+          {
+            credentials: "include",
+            signal: controller.signal,
+            headers: { "X-Requested-With": "XMLHttpRequest" },
+          },
+        ));
+        if (!controller.signal.aborted) {
+          setElectionAvailability({
+            key: electionAvailabilityKey,
+            available: data.available !== false,
+            message: data.message || "",
+          });
+          setElectionAvailabilityNotice(data.available === false ? (data.message || "") : "");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const message = error.message || "Could not check election availability.";
+          setElectionAvailability({
+            key: electionAvailabilityKey,
+            available: null,
+            message,
+          });
+          setElectionAvailabilityNotice(message);
+        }
+      }
+    }
+
+    void checkElectionAvailability();
+    return () => controller.abort();
+  }, [electionAvailabilityKey, setElectionAvailabilityNotice]);
   const fullName = currentUser?.full_name || "Department Head";
 
   const initials = fullName
@@ -212,7 +274,7 @@ export default function HODDashboard({ currentUser, onLogout }) {
     }
     void loadCandidateSymbols();
     return () => { cancelled = true; };
-  }, []);
+  }, [setElectionError]);
 
   async function loadStudents(signal) {
   setStudentLoading(true);
@@ -332,9 +394,9 @@ export default function HODDashboard({ currentUser, onLogout }) {
     event.preventDefault();
     if (electionActionKey) return;
     if (annualElectionUnavailable) {
-      setElectionError(
-        `${electionForm.election_type} election has already been conducted for the ${electionForm.academic_year} academic year.`
-      );
+      setElectionError(electionAvailability.message || (
+        `${electionForm.election_type} election already exists for this admission batch and academic year.`
+      ));
       return;
     }
     setElectionActionKey("create");
@@ -439,16 +501,43 @@ export default function HODDashboard({ currentUser, onLogout }) {
   }
 
   async function loadResult(electionId) {
+    const requestId = resultRequestId.current + 1;
+    resultRequestId.current = requestId;
     setElectionError("");
+    setResult(null);
+    setResultLoading(true);
     try {
       const data = await readResponse(await fetch(`${API_BASE}/elections/${electionId}/results`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       }));
-      setResult(data.result || null);
+      if (requestId !== resultRequestId.current) return;
+
+      if (
+        !data.result
+        || Number(data.result.election?.id) !== Number(electionId)
+      ) {
+        throw new Error("The result service returned data for a different election.");
+      }
+
+      setResult(data.result);
+
+      // The API atomically closes elapsed elections before reading their
+      // aggregates. Refresh the directory so this election is thereafter
+      // represented as CLOSED throughout the HOD portal.
+      if (elections.some((election) => (
+        Number(election.id) === Number(electionId)
+        && election.status === "OPEN"
+      ))) {
+        await loadHodElections();
+      }
     } catch (error) {
-      setResult(null);
-      setElectionError(error.message || "Could not load results.");
+      if (requestId === resultRequestId.current) {
+        setResult(null);
+        setElectionError(error.message || "Could not load results.");
+      }
+    } finally {
+      if (requestId === resultRequestId.current) setResultLoading(false);
     }
   }
 
@@ -504,8 +593,6 @@ export default function HODDashboard({ currentUser, onLogout }) {
      setIndividualAddMessage(
   data.message || "Student registered successfully."
 );
-
-      clearMessageAfter(setIndividualAddMessage, 10000);
 
       setStudentForm({
         name: "",
@@ -668,7 +755,6 @@ async function handleConfirmImport() {
     );
     await loadStudents();
 
-      clearMessageAfter(setImportMessage, 5000);
   } catch (error) {
     setImportMessage(error.message || "Unable to import students.");
   } finally {
@@ -723,9 +809,6 @@ async function handleConfirmImport() {
     }));
 
    setStudentMessage(data.message);
-
-    clearMessageAfter(setStudentMessage, 10000);
-
 
   } catch (error) {
     setStudentListError(error.message);
@@ -1704,12 +1787,13 @@ async function handleConfirmImport() {
           <label>Election title<input value={electionForm.title} onChange={(event) => setElectionForm((previous) => ({ ...previous, title: event.target.value }))} maxLength="200" placeholder="e.g. CSE CR Election" required /></label>
           <label>Description <small>Optional</small><textarea value={electionForm.description} onChange={(event) => setElectionForm((previous) => ({ ...previous, description: event.target.value }))} maxLength="5000" rows="3" placeholder="Brief election context" /></label>
           <div className="hod-election-form-grid">
-            <label>Election type<select value={electionForm.election_type} onChange={(event) => setElectionForm((previous) => ({ ...previous, election_type: event.target.value }))}><option value="CR" disabled={unavailableAnnualElectionTypes.has("CR")}>Class Representative {unavailableAnnualElectionTypes.has("CR") ? "(conducted)" : "(annual)"}</option><option value="FR" disabled={unavailableAnnualElectionTypes.has("FR")}>Faculty Representative {unavailableAnnualElectionTypes.has("FR") ? "(conducted)" : "(annual)"}</option><option value="CUSTOM">Custom branch election</option></select></label>
-            <label>Admission year<select value={electionForm.admission_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, admission_year: event.target.value }))} required><option value="">Select year</option>{admissionYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Academic year<select value={electionForm.academic_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, academic_year: event.target.value }))} required><option value="">Select year</option>{admissionYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Semester<select value={electionForm.semester} onChange={(event) => setElectionForm((previous) => ({ ...previous, semester: event.target.value }))} required><option value="">Select semester</option>{semesters.map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}</select></label>
+            <label>Election type<select value={electionForm.election_type} onChange={(event) => setElectionForm((previous) => ({ ...previous, election_type: event.target.value }))}><option value="CR">Class Representative</option><option value="FR">Faculty Representative</option><option value="CUSTOM">Custom branch election</option></select></label>
+            <label>Admission year<select value={electionForm.admission_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, admission_year: event.target.value }))} required><option value="">Select year</option>{(electionForm.election_type === "CUSTOM" ? customElectionYears : admissionYears).map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Academic year<select value={electionForm.academic_year} onChange={(event) => setElectionForm((previous) => ({ ...previous, academic_year: event.target.value }))} required><option value="">Select year</option>{(electionForm.election_type === "CUSTOM" ? customElectionYears : admissionYears).map((year) => <option key={year} value={year}>{year}</option>)}</select></label><label>Semester<select value={electionForm.semester} onChange={(event) => setElectionForm((previous) => ({ ...previous, semester: event.target.value }))} required><option value="">Select semester</option>{(electionForm.election_type === "CUSTOM" ? customElectionSemesters : semesters).map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}</select></label>
             <label>Voting minutes<input type="number" min="1" max="10080" value={electionForm.duration_minutes} onChange={(event) => setElectionForm((previous) => ({ ...previous, duration_minutes: event.target.value }))} required /></label>
           </div>
-          {annualElectionUnavailable && <p className="hod-election-annual-notice">{electionForm.election_type} election is already complete for this academic year.</p>}
-          <button type="submit" disabled={Boolean(electionActionKey) || annualElectionUnavailable}>{electionActionKey === "create" ? "Creating…" : "Create draft"} <span aria-hidden="true">→</span></button>
+          {electionAvailabilityChecking && electionAvailabilityNotice && <p className="hod-election-annual-notice" role="status">{electionAvailabilityNotice}</p>}
+          {annualElectionUnavailable && !electionAvailabilityChecking && electionAvailabilityNotice && <p className="hod-election-annual-notice" role="alert">{electionAvailabilityNotice}</p>}
+          <button type="submit" disabled={Boolean(electionActionKey) || electionAvailabilityChecking || annualElectionUnavailable}>{electionActionKey === "create" ? "Creating…" : "Create draft"} <span aria-hidden="true">→</span></button>
         </form>
       </aside>
       <section className="hod-election-list-panel">
@@ -1812,23 +1896,27 @@ async function handleConfirmImport() {
     </header>
     <section className="hod-results-picker" aria-label="Closed elections">
       <div className="hod-results-picker__heading"><div><h3>Closed elections</h3><p>Select an election to view its final count.</p></div><span>{electionGroups.closed.length} available</span></div>
-      {electionsLoading ? <div className="hod-results-empty"><span aria-hidden="true">◌</span><p>Loading closed elections…</p></div> : electionGroups.closed.length === 0 ? <div className="hod-results-empty"><span aria-hidden="true">▥</span><h4>No final results yet</h4><p>Results become available here after an election is closed.</p></div> : <div className="hod-results-picker__list">{electionGroups.closed.map((election) => <button key={election.id} type="button" className={result?.election?.id === election.id ? "is-selected" : ""} onClick={() => loadResult(election.id)}><span className="hod-results-picker__type">{election.election_type}</span><strong>{election.title}</strong><small>Closed {formatElectionDate(election.closes_at)}</small><span className="hod-results-picker__view">View result →</span></button>)}</div>}
+      {electionsLoading ? <div className="hod-results-empty"><span aria-hidden="true">◌</span><p>Loading closed elections…</p></div> : electionGroups.closed.length === 0 ? <div className="hod-results-empty"><span aria-hidden="true">▥</span><h4>No final results yet</h4><p>Results become available here after an election is closed.</p></div> : <div className="hod-results-picker__list">{electionGroups.closed.map((election) => <button key={election.id} type="button" className={result?.election?.id === election.id ? "is-selected" : ""} onClick={() => loadResult(election.id)}><span className="hod-results-picker__type">{election.election_type}</span><strong>{election.title}</strong><small>{election.status === "CLOSED" ? "Closed" : "Voting ended"} {formatElectionDate(election.closes_at)}</small><span className="hod-results-picker__view">View result →</span></button>)}</div>}
     </section>
+    {resultLoading && <div className="hod-results-empty" aria-live="polite"><span aria-hidden="true">◌</span><p>Calculating final results…</p></div>}
     {result && (() => {
-      const totalVotes = Number(result.ballot_count) || 0;
+const totalVotes = Number(result.ballot_count) || 0;
+const noVotesRecorded = totalVotes === 0;
       const winnerIds = new Set((result.winners || []).map((candidate) => candidate.id));
       return <section className="hod-final-result" aria-live="polite">
         <header className="hod-final-result__header">
-          <div><div className="hod-final-result__labels"><span>{result.election.election_type || "Election"}</span><span className="hod-final-result__status">Final · closed</span></div><h3>{result.election.title}</h3><p>{result.election.description || "Final vote totals for this completed election."}</p><small>{result.election.branch || "UBDTCE"} · Closed {formatElectionDate(result.election.closes_at)}</small></div>
-          <div className={`hod-final-result__outcome ${result.is_tie ? "is-tie" : ""}`}><span aria-hidden="true">{result.is_tie ? "=" : "★"}</span><div><strong>{result.is_tie ? "Tie result" : result.winners?.length ? "Winner declared" : "No winner"}</strong><small>{result.is_tie ? "Top candidates received the same vote count." : result.winners?.length ? result.winners[0].name : "No eligible candidate total is available."}</small></div></div>
+<div><div className="hod-final-result__labels"><span>{result.election.election_type || "Election"}</span><span className="hod-final-result__status">Final · closed</span></div><h3>{result.election.title}</h3><p>{result.election.description || "Final vote totals for this completed election."}</p><small>{result.election.branch || "UBDTCE"}{result.election.semester ? ` · Semester ${result.election.semester}` : ""} · Closed {formatElectionDate(result.election.closes_at)}</small></div>
+<div className={`hod-final-result__outcome ${result.is_tie ? "is-tie" : ""}`}><span aria-hidden="true">{result.is_tie ? "=" : "★"}</span><div><strong>{noVotesRecorded ? "No votes recorded" : result.is_tie ? "Tie result" : result.winners?.length ? "Winner declared" : "No winner"}</strong><small>{noVotesRecorded ? "No valid ballots were recorded for this election." : result.is_tie ? "Top candidates received the same vote count." : result.winners?.length ? result.winners[0].name : "No eligible candidate total is available."}</small></div></div>
         </header>
         <div className="hod-result-summary">
           <article><span>Turnout</span><strong>{result.turnout_percentage}%</strong><small>{result.participation_count} of {result.eligible_voters} eligible voters</small></article>
-          <article><span>Ballots counted</span><strong>{result.ballot_count}</strong><small>Final ballot total</small></article>
+<article><span>Total valid votes</span><strong>{result.ballot_count}</strong><small>Final ballot total</small></article>
           <article className={result.integrity_check ? "is-verified" : "is-attention"}><span>Count verification</span><strong>{result.integrity_check ? "Verified" : "Review required"}</strong><small>{result.integrity_check ? "Participation and ballot totals match" : "Participation and ballot totals differ"}</small></article>
         </div>
         {result.candidates.length === 0 ? <div className="hod-results-empty"><span aria-hidden="true">◌</span><h4>No approved candidates</h4><p>This closed election has no approved candidate records to display.</p></div> : <div className="hod-result-candidate-list">{result.candidates.map((candidate, index) => {
-          const voteShare = totalVotes ? Math.round((Number(candidate.vote_count || 0) / totalVotes) * 10000) / 100 : 0;
+const voteShare = Number.isFinite(Number(candidate.vote_percentage))
+  ? Number(candidate.vote_percentage)
+  : totalVotes ? Math.round((Number(candidate.vote_count || 0) / totalVotes) * 10000) / 100 : 0;
           const isWinner = winnerIds.has(candidate.id);
           const imageUrl = candidate.photo_url || candidate.photo || candidate.image_url;
           return <article className={`hod-result-candidate ${isWinner ? "is-winner" : ""}`} key={candidate.id}>

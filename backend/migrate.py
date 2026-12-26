@@ -69,6 +69,11 @@ MIGRATIONS = (
         "college_election_workflow_migration.sql",
         "transactional",
     ),
+    Migration(
+        "012_hod_representative_election_uniqueness",
+        "hod_representative_election_uniqueness_migration.sql",
+        "transactional",
+    ),
 )
 
 

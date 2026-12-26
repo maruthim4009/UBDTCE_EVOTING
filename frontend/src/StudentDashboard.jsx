@@ -4,6 +4,7 @@ import {
   Clock3, GraduationCap, History, LayoutDashboard, LogOut, Mail, RefreshCw,
   ShieldCheck, Trophy, UserRound, Users, Vote,
 } from "lucide-react";
+import useTemporaryMessageState from "./useTemporaryMessageState";
 import "./StudentDashboard.css";
 import "./StudentDashboardRefinements.css";
 
@@ -65,8 +66,8 @@ export default function StudentDashboard({ currentUser, onLogout }) {
   const [selectedCandidates, setSelectedCandidates] = useState({});
   const [loading, setLoading] = useState(true);
   const [resultsRefreshing, setResultsRefreshing] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [message, setMessage] = useTemporaryMessageState("");
+  const [error, setError] = useTemporaryMessageState("");
   const [submittingElectionId, setSubmittingElectionId] = useState(null);
   const [voteConfirmation, setVoteConfirmation] = useState(null);
 

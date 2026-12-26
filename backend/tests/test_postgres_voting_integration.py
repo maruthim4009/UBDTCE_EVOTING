@@ -23,7 +23,12 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app import app, process_pending_activation_emails
+from app import (
+    app,
+    limiter,
+    process_pending_activation_emails,
+    write_election_official_winners,
+)
 
 
 class PostgreSQLVotingIntegrationTests(unittest.TestCase):
@@ -49,7 +54,17 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
                     )
                 cur.execute((BACKEND_DIR / "schema.sql").read_text(encoding="utf-8"))
 
-        app.config.update(TESTING=True, SECRET_KEY="postgres-integration-test-secret")
+        app.config.update(
+            TESTING=True,
+            SECRET_KEY="postgres-integration-test-secret",
+        )
+        # The suite deliberately submits more than one synthetic request from
+        # one test client. Rate limits protect the live HTTP service, not a
+        # private database transaction test, and would make its outcome order
+        # dependent.
+        cls.rate_limiter_enabled = limiter.enabled
+        limiter.enabled = False
+        limiter.reset()
         cls.get_connection_patch = patch(
             "app.get_db_connection", side_effect=lambda: psycopg.connect(cls.conninfo)
         )
@@ -59,6 +74,8 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.get_connection_patch.stop()
+        limiter.reset()
+        limiter.enabled = cls.rate_limiter_enabled
 
     @classmethod
     def _new_vote_fixture(cls):
@@ -179,6 +196,385 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
         return hod_account_id, branch_id, number
 
     @classmethod
+    def _new_hod_election_fixture(cls):
+        """Create one HOD and active students for CR/FR cohort test cases."""
+        cls.fixture_number += 1
+        number = cls.fixture_number
+        cohorts = (
+            (2000, 2100, 12),
+            (2024, 2024, 1), (2024, 2024, 2),
+            (2023, 2025, 5), (2023, 2025, 6),
+            (2023, 2026, 7), (2023, 2026, 8),
+            (2024, 2026, 5), (2025, 2026, 3),
+            (2022, 2027, 1), (2022, 2027, 2),
+            (2022, 2028, 1), (2022, 2028, 2),
+            (2022, 2029, 1), (2022, 2029, 2),
+            (2022, 2030, 1), (2022, 2030, 2),
+            (2022, 2031, 1), (2022, 2031, 2),
+            (2022, 2032, 1), (2022, 2032, 2),
+        )
+        with psycopg.connect(cls.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO branches (name, code) VALUES (%s, %s) RETURNING id;",
+                    (f"HOD election Branch {number}", f"H{number:03d}"),
+                )
+                branch_id = cur.fetchone()[0]
+                cur.execute(
+                    """
+                    INSERT INTO accounts (email, role, full_name)
+                    VALUES (%s, 'HOD', 'Election HOD') RETURNING id;
+                    """,
+                    (f"hod-election-{number}@example.test",),
+                )
+                hod_account_id = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO hod_assignments (account_id, branch_id) VALUES (%s, %s);",
+                    (hod_account_id, branch_id),
+                )
+                for index, (admission_year, academic_year, semester) in enumerate(cohorts, start=1):
+                    cur.execute(
+                        """
+                        INSERT INTO accounts (email, role, full_name)
+                        VALUES (%s, 'STUDENT', %s) RETURNING id;
+                        """,
+                        (
+                            f"hod-election-student-{number}-{index}@example.test",
+                            f"Election student {index}",
+                        ),
+                    )
+                    account_id = cur.fetchone()[0]
+                    cur.execute(
+                        """
+                        INSERT INTO students (
+                            account_id, usn, full_name, branch_id, semester,
+                            admission_year, academic_year
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s);
+                        """,
+                        (
+                            account_id,
+                            f"4UB{admission_year % 100:02d}HE{number:03d}{index:02d}",
+                            f"Election student {index}",
+                            branch_id,
+                            semester,
+                            admission_year,
+                            academic_year,
+                        ),
+                    )
+        return hod_account_id, branch_id
+
+    def test_hod_cr_fr_elections_are_unique_per_admission_batch_and_academic_year(self):
+        """Either semester may create a CR/FR election, but never both."""
+        hod_account_id, _branch_id = self._new_hod_election_fixture()
+        client = self._hod_client(hod_account_id)
+        headers = {"X-Requested-With": "XMLHttpRequest"}
+        sequence = 0
+
+        def request_payload(election_type, admission_year, academic_year, semester):
+            nonlocal sequence
+            sequence += 1
+            return {
+                "title": (
+                    f"{election_type} {admission_year}-{academic_year} "
+                    f"semester {semester} #{sequence}"
+                ),
+                "description": "Synthetic cohort election test.",
+                "election_type": election_type,
+                "admission_year": admission_year,
+                "academic_year": academic_year,
+                "semester": semester,
+                "duration_minutes": 30,
+            }
+
+        def create(election_type, admission_year, academic_year, semester):
+            response = client.post(
+                "/api/hod/elections",
+                headers=headers,
+                json=request_payload(election_type, admission_year, academic_year, semester),
+            )
+            self.assertEqual(response.status_code, 201, response.get_json())
+            return response.get_json()["election"]["id"]
+
+        def blocked(election_type, admission_year, academic_year, semester):
+            response = client.post(
+                "/api/hod/elections",
+                headers=headers,
+                json=request_payload(election_type, admission_year, academic_year, semester),
+            )
+            self.assertEqual(response.status_code, 409, response.get_json())
+            self.assertIn("admission batch and academic year", response.get_json()["message"])
+
+        # First-year CR and FR are independent, while their opposite semester
+        # is blocked for that same admission batch and academic year.
+        create("CR", 2024, 2024, 1)
+        blocked("CR", 2024, 2024, 2)
+        create("FR", 2024, 2024, 2)
+        blocked("FR", 2024, 2024, 1)
+
+        # The same batch receives a new pair of slots in each academic year.
+        create("CR", 2023, 2025, 5)
+        blocked("CR", 2023, 2025, 6)
+        create("CR", 2023, 2026, 7)
+        blocked("CR", 2023, 2026, 8)
+
+        # Other admission batches in the same academic year remain independent.
+        create("CR", 2024, 2026, 5)
+        create("CR", 2025, 2026, 3)
+
+        # FR does not reserve the CR slot for an otherwise identical cohort.
+        create("FR", 2022, 2031, 1)
+        create("CR", 2022, 2031, 2)
+
+        available = client.get(
+            "/api/hod/elections/availability?election_type=FR&admission_year=2023&academic_year=2025",
+            headers=headers,
+        )
+        self.assertEqual(available.status_code, 200)
+        self.assertTrue(available.get_json()["available"])
+        unavailable = client.get(
+            "/api/hod/elections/availability?election_type=CR&admission_year=2023&academic_year=2025",
+            headers=headers,
+        )
+        self.assertEqual(unavailable.status_code, 200)
+        self.assertFalse(unavailable.get_json()["available"])
+
+        # SCHEDULED is the application's persisted equivalent of the UI's
+        # published state; all non-cancelled persisted states consume a slot.
+        for academic_year, status in zip(
+            range(2027, 2031), ("DRAFT", "SCHEDULED", "OPEN", "CLOSED")
+        ):
+            election_id = create("FR", 2022, academic_year, 1)
+            with psycopg.connect(self.conninfo) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE elections SET status = %s WHERE id = %s;",
+                        (status, election_id),
+                    )
+            blocked("FR", 2022, academic_year, 2)
+
+        # The advisory lock and partial unique index together guarantee that
+        # simultaneous requests cannot consume one CR cohort slot twice.
+        def concurrent_create(semester):
+            thread_client = self._hod_client(hod_account_id)
+            return thread_client.post(
+                "/api/hod/elections",
+                headers=headers,
+                json=request_payload("CR", 2022, 2032, semester),
+            ).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            statuses = list(executor.map(concurrent_create, (1, 2)))
+        self.assertEqual(sorted(statuses), [201, 409])
+
+    def test_hod_custom_elections_accept_full_valid_cohort_range_and_are_independent(self):
+        """Custom elections are reusable drafts, unlike the CR/FR cohort slots."""
+        hod_account_id, _branch_id = self._new_hod_election_fixture()
+        client = self._hod_client(hod_account_id)
+        headers = {"X-Requested-With": "XMLHttpRequest"}
+
+        payload = {
+            "description": "Custom election without representative restrictions.",
+            "election_type": "CUSTOM",
+            "admission_year": 2000,
+            "academic_year": 2100,
+            "semester": 12,
+            "duration_minutes": 30,
+        }
+
+        for number in (1, 2):
+            response = client.post(
+                "/api/hod/elections",
+                headers=headers,
+                json={**payload, "title": f"Custom cohort election {number}"},
+            )
+            self.assertEqual(response.status_code, 201, response.get_json())
+            election = response.get_json()["election"]
+            self.assertEqual(election["status"], "DRAFT")
+            self.assertEqual(election["admission_year"], 2000)
+            self.assertEqual(election["academic_year"], 2100)
+            self.assertEqual(election["semester"], 12)
+            with psycopg.connect(self.conninfo) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT status FROM elections WHERE id = %s;",
+                        (election["id"],),
+                    )
+                    self.assertEqual(cur.fetchone()[0], "DRAFT")
+
+    def test_hod_results_return_scoped_counts_winners_ties_and_zero_vote_outcomes(self):
+        """HOD result aggregates remain election-scoped and reveal no voter identity."""
+        hod_account_id, branch_id = self._new_hod_election_fixture()
+
+        with psycopg.connect(self.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM students WHERE branch_id = %s ORDER BY id LIMIT 5;",
+                    (branch_id,),
+                )
+                student_ids = [row[0] for row in cur.fetchall()]
+                self.assertEqual(len(student_ids), 5)
+
+                def create_result_election(title, votes, status="CLOSED"):
+                    cur.execute(
+                        """
+                        INSERT INTO elections (
+                            title, description, election_type, branch_id,
+                            admission_year, academic_year, semester,
+                            duration_minutes, opens_at, closes_at, status, created_by
+                        ) VALUES (
+                            %s, 'Synthetic final tally', 'CUSTOM', %s,
+                            2024, 2024, 1, 30,
+                            CURRENT_TIMESTAMP - INTERVAL '2 hours',
+                            CURRENT_TIMESTAMP - INTERVAL '1 hour', %s, %s
+                        ) RETURNING id;
+                        """,
+                        (title, branch_id, status, hod_account_id),
+                    )
+                    election_id = cur.fetchone()[0]
+                    candidate_ids = []
+                    for student_id, symbol_key in zip(
+                        student_ids[:2], ("book", "compass")
+                    ):
+                        cur.execute(
+                            """
+                            INSERT INTO candidates (
+                                election_id, student_id, symbol_key, is_approved, review_status
+                            ) VALUES (%s, %s, %s, TRUE, 'APPROVED')
+                            RETURNING id;
+                            """,
+                            (election_id, student_id, symbol_key),
+                        )
+                        candidate_ids.append(cur.fetchone()[0])
+                    for student_id in student_ids[:3]:
+                        cur.execute(
+                            "INSERT INTO voter_eligibility (election_id, student_id) VALUES (%s, %s);",
+                            (election_id, student_id),
+                        )
+                    for student_id in student_ids[:sum(votes)]:
+                        cur.execute(
+                            "INSERT INTO voter_participation (election_id, student_id) VALUES (%s, %s);",
+                            (election_id, student_id),
+                        )
+                    for candidate_id, vote_count in zip(candidate_ids, votes):
+                        for _ in range(vote_count):
+                            cur.execute(
+                                "INSERT INTO ballots (election_id, candidate_id) VALUES (%s, %s);",
+                                (election_id, candidate_id),
+                            )
+                    if status == "CLOSED":
+                        write_election_official_winners(cur, election_id)
+                    return election_id, candidate_ids
+
+                winner_election_id, winner_candidate_ids = create_result_election(
+                    "Synthetic HOD winner", (2, 1)
+                )
+                tie_election_id, tie_candidate_ids = create_result_election(
+                    "Synthetic HOD tie", (1, 1)
+                )
+                zero_election_id, zero_candidate_ids = create_result_election(
+                    "Synthetic HOD zero votes", (0, 0)
+                )
+                elapsed_election_id, elapsed_candidate_ids = create_result_election(
+                    "Synthetic elapsed HOD result", (1, 0), status="OPEN"
+                )
+                cur.execute(
+                    "SELECT COUNT(*) FROM ballots WHERE election_id = %s;",
+                    (winner_election_id,),
+                )
+                winner_ballots_before = cur.fetchone()[0]
+
+        hod_client = self._hod_client(hod_account_id)
+        headers = {"X-Requested-With": "XMLHttpRequest"}
+
+        winner_response = hod_client.get(
+            f"/api/hod/elections/{winner_election_id}/results", headers=headers
+        )
+        self.assertEqual(winner_response.status_code, 200, winner_response.get_json())
+        winner_result = winner_response.get_json()["result"]
+        self.assertEqual(winner_result["election"]["semester"], 1)
+        self.assertEqual(winner_result["ballot_count"], 3)
+        self.assertEqual(winner_result["participation_count"], 3)
+        self.assertEqual(winner_result["eligible_voters"], 3)
+        self.assertTrue(winner_result["integrity_check"])
+        self.assertFalse(winner_result["is_tie"])
+        self.assertEqual(
+            {candidate["id"]: candidate["vote_count"] for candidate in winner_result["candidates"]},
+            {winner_candidate_ids[0]: 2, winner_candidate_ids[1]: 1},
+        )
+        self.assertEqual(
+            {candidate["id"]: candidate["vote_percentage"] for candidate in winner_result["candidates"]},
+            {winner_candidate_ids[0]: 66.67, winner_candidate_ids[1]: 33.33},
+        )
+        self.assertEqual(
+            [candidate["id"] for candidate in winner_result["winners"]],
+            [winner_candidate_ids[0]],
+        )
+
+        tie_response = hod_client.get(
+            f"/api/hod/elections/{tie_election_id}/results", headers=headers
+        )
+        self.assertEqual(tie_response.status_code, 200, tie_response.get_json())
+        tie_result = tie_response.get_json()["result"]
+        self.assertTrue(tie_result["is_tie"])
+        self.assertEqual(
+            {candidate["id"] for candidate in tie_result["winners"]},
+            set(tie_candidate_ids),
+        )
+        self.assertNotEqual(
+            {candidate["id"] for candidate in winner_result["candidates"]},
+            {candidate["id"] for candidate in tie_result["candidates"]},
+        )
+
+        zero_response = hod_client.get(
+            f"/api/hod/elections/{zero_election_id}/results", headers=headers
+        )
+        self.assertEqual(zero_response.status_code, 200, zero_response.get_json())
+        zero_result = zero_response.get_json()["result"]
+        self.assertEqual(zero_result["ballot_count"], 0)
+        self.assertEqual(zero_result["winners"], [])
+        self.assertFalse(zero_result["is_tie"])
+        self.assertEqual(
+            {candidate["id"]: candidate["vote_count"] for candidate in zero_result["candidates"]},
+            {zero_candidate_ids[0]: 0, zero_candidate_ids[1]: 0},
+        )
+
+        # An election can expire while the HOD is away. The results endpoint
+        # must close it and calculate the aggregate in its one transaction.
+        elapsed_response = hod_client.get(
+            f"/api/hod/elections/{elapsed_election_id}/results", headers=headers
+        )
+        self.assertEqual(elapsed_response.status_code, 200, elapsed_response.get_json())
+        elapsed_result = elapsed_response.get_json()["result"]
+        self.assertEqual(elapsed_result["election"]["status"], "CLOSED")
+        self.assertEqual(elapsed_result["ballot_count"], 1)
+        self.assertEqual(
+            {candidate["id"]: candidate["vote_count"] for candidate in elapsed_result["candidates"]},
+            {elapsed_candidate_ids[0]: 1, elapsed_candidate_ids[1]: 0},
+        )
+        self.assertEqual([candidate["id"] for candidate in elapsed_result["winners"]], [
+            elapsed_candidate_ids[0]
+        ])
+
+        # Use a real HOD assigned to a different branch. A fabricated account
+        # only exercises the session guard (403), not election scoping.
+        outside_hod_account_id, _outside_branch_id = self._new_hod_election_fixture()
+        unauthorized_client = self._hod_client(outside_hod_account_id)
+        self.assertEqual(
+            unauthorized_client.get(
+                f"/api/hod/elections/{winner_election_id}/results", headers=headers
+            ).status_code,
+            404,
+        )
+
+        with psycopg.connect(self.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COUNT(*) FROM ballots WHERE election_id = %s;",
+                    (winner_election_id,),
+                )
+                self.assertEqual(cur.fetchone()[0], winner_ballots_before)
+
+    @classmethod
     def _new_principal_selection_fixture(cls):
         """Create declared CR/FR winners plus excluded control records."""
         cls.fixture_number += 1
@@ -219,6 +615,7 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
                     ("Losing candidate", "LC"),
                     ("Custom winner", "XW"),
                     ("Eligible voter", "EV"),
+                    ("Ineligible voter", "IV"),
                 ):
                     cur.execute(
                         """
@@ -323,6 +720,7 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
             "losing_candidate_id": losing_candidate_id,
             "custom_winner_id": custom_winner_id,
             "voter_account_id": account_ids["Eligible voter"],
+            "ineligible_voter_account_id": account_ids["Ineligible voter"],
         }
 
     @classmethod
@@ -703,6 +1101,25 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
             ).status_code,
             409,
         )
+        ineligible_student = self._student_client(
+            fixture["ineligible_voter_account_id"]
+        )
+        self.assertEqual(
+            ineligible_student.post(
+                f"/api/student/elections/{president_id}/vote", **vote_request
+            ).status_code,
+            403,
+        )
+        with psycopg.connect(self.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT column_name
+                    FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = 'ballots';
+                """)
+                ballot_columns = {row[0] for row in cur.fetchall()}
+        self.assertNotIn("student_id", ballot_columns)
+        self.assertNotIn("account_id", ballot_columns)
 
         self.assertEqual(
             principal.post(

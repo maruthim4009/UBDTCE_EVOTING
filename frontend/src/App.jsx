@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import HODDashboard from "./HODDashboard";
 import StudentDashboard from "./StudentDashboard";
 import PasswordField from "./PasswordField";
+import useTemporaryMessageState from "./useTemporaryMessageState";
 import "./App.css";
 
 const API_BASE = (
@@ -76,10 +77,6 @@ function principalElectionStatus(election) {
   if (status === "OPEN") return { label: "Voting Active", tone: "open" };
   if (status === "CLOSED") return { label: "Voting Closed", tone: "closed" };
   if (status === "SCHEDULED") return { label: "Published", tone: "published" };
-  if (status === "DRAFT" && Number(election?.approved_candidate_count) >= 1) {
-    return { label: "Ready for Publishing", tone: "ready" };
-  }
-
   return { label: "Draft", tone: "draft" };
 }
 
@@ -105,24 +102,24 @@ function App() {
 });
   const [branches, setBranches] = useState([]);
   const [branchLoading, setBranchLoading] = useState(true);
-  const [branchError, setBranchError] = useState("");
+  const [branchError, setBranchError] = useTemporaryMessageState("");
 
   const [statistics, setStatistics] = useState(null);
   const [statsLoading, setStatsLoading] = useState(true);
-  const [statsError, setStatsError] = useState("");
+  const [statsError, setStatsError] = useTemporaryMessageState("");
 
   const [refreshKey, setRefreshKey] = useState(0);
 
   const [loginEmail, setLoginEmail] = useState("");
   const [loginUSN, setLoginUSN] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
-  const [loginMessage, setLoginMessage] = useState("");
+  const [loginMessage, setLoginMessage] = useTemporaryMessageState("");
   const [currentUser, setCurrentUser] = useState(null);
   const [principalDashboard, setPrincipalDashboard] = useState(null);
 
   const [newBranchName, setNewBranchName] = useState("");
   const [newBranchCode, setNewBranchCode] = useState("");
-  const [branchActionMessage, setBranchActionMessage] = useState("");
+  const [branchActionMessage, setBranchActionMessage] = useTemporaryMessageState("");
   const [loginLoading, setLoginLoading] = useState(false);
   // Principal email management
 const [principalEmails, setPrincipalEmails] = useState(null);
@@ -132,8 +129,8 @@ const [emailPassword, setEmailPassword] = useState("");
 const [confirmEmailPassword, setConfirmEmailPassword] = useState("");
 const [passwordForms, setPasswordForms] = useState({});
 const [passwordBusyEmail, setPasswordBusyEmail] = useState("");
-const [passwordMessages, setPasswordMessages] = useState({});
-const [emailMessage, setEmailMessage] = useState("");
+const [passwordMessages, setPasswordMessages] = useTemporaryMessageState({});
+const [emailMessage, setEmailMessage] = useTemporaryMessageState("");
 const [emailBusy, setEmailBusy] = useState(false);
 const [otpSentTo, setOtpSentTo] = useState("");
 const [emailOtpExpiresIn, setEmailOtpExpiresIn] = useState(0);
@@ -158,7 +155,7 @@ const [emailResendIn, setEmailResendIn] = useState(0);
   const [presidentAcademicYear, setPresidentAcademicYear] = useState("");
   const [presidentSemester, setPresidentSemester] = useState("");
   const [selectedElectionBranches, setSelectedElectionBranches] = useState([]);
-  const [electionMessage, setElectionMessage] = useState("");
+  const [electionMessage, setElectionMessage] = useTemporaryMessageState("");
   const [electionMessageType, setElectionMessageType] = useState("");
   const [electionLoading, setElectionLoading] = useState(false);
   const [principalElections, setPrincipalElections] = useState([]);
@@ -186,12 +183,12 @@ const [emailResendIn, setEmailResendIn] = useState(0);
   const [branchBusyId, setBranchBusyId] = useState(null);
   const [hodAssignments, setHodAssignments] = useState([]);
   const [hodLoading, setHodLoading] = useState(false);
-  const [hodLoadError, setHodLoadError] = useState("");
+  const [hodLoadError, setHodLoadError] = useTemporaryMessageState("");
   const [hodSubmitting, setHodSubmitting] = useState(false);
   const [hodName, setHodName] = useState("");
   const [hodEmail, setHodEmail] = useState("");
   const [hodBranchId, setHodBranchId] = useState("");
-  const [hodMessage, setHodMessage] = useState("");
+  const [hodMessage, setHodMessage] = useTemporaryMessageState("");
   const [hodMessageType, setHodMessageType] = useState("success");
   const [hodResendBusyId, setHodResendBusyId] = useState(null);
   const [hodDeleteBusyId, setHodDeleteBusyId] = useState(null);
@@ -285,7 +282,7 @@ const [emailResendIn, setEmailResendIn] = useState(0);
   });
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [recoveryMessage, setRecoveryMessage] = useState("");
+  const [recoveryMessage, setRecoveryMessage] = useTemporaryMessageState("");
   const [recoveryMessageType, setRecoveryMessageType] = useState("");
   const [recoveryLoading, setRecoveryLoading] = useState(false);
   const currentAuthPath =
@@ -444,7 +441,7 @@ const isRecoveryPath = recoveryPaths.includes(currentPath);
     loadStatistics();
 
     return () => controller.abort();
-  }, [refreshKey]);
+  }, [refreshKey, setBranchError, setStatsError]);
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -1157,7 +1154,7 @@ useEffect(() => {
   return () => {
     cancelled = true;
   };
-}, [currentUser, principalSection]);
+}, [currentUser, principalSection, setEmailMessage]);
 
   useEffect(() => {
     if (
@@ -1222,7 +1219,7 @@ useEffect(() => {
 
   loadHodAssignments();
   return () => { cancelled = true; };
-}, [currentUser, principalSection]);
+}, [currentUser, principalSection, setHodLoadError, setHodMessage]);
 
 // Count down the OTP expiry and resend waiting period.
 useEffect(() => {
