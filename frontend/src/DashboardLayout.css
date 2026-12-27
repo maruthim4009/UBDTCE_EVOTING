@@ -1,0 +1,167 @@
+/* Shared dashboard frame rules. Component-specific visual styles stay local. */
+.student-layout,
+.hod-layout,
+.principal-app-shell {
+  --dashboard-content-width: 90rem;
+  --dashboard-page-padding: clamp(1rem, 2.5vw, 2rem);
+  --dashboard-navy: #123a5a;
+  --dashboard-blue: #24628d;
+  --dashboard-gold: #c99a3b;
+  --dashboard-ink: #1d3b56;
+  --dashboard-muted: #617489;
+  --dashboard-surface: #ffffff;
+  --dashboard-border: #d9e4ec;
+  --dashboard-body-size: 0.9375rem;
+
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+
+.student-main,
+.hod-main,
+.principal-workspace,
+.student-content > *,
+.hod-page-content > *,
+.principal-main-column > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+/* Keep the page title and content column on the same vertical edge. */
+.student-topbar,
+.hod-topbar {
+  padding-inline: max(
+    var(--dashboard-page-padding),
+    calc((100% - var(--dashboard-content-width)) / 2)
+  );
+}
+
+.student-content,
+.hod-page-content {
+  inline-size: min(
+    100%,
+    calc(var(--dashboard-content-width) + (var(--dashboard-page-padding) * 2))
+  );
+  max-inline-size: none;
+  margin-inline: auto;
+  padding-inline: var(--dashboard-page-padding);
+}
+
+/* Principal uses the same frame while keeping its header and content aligned. */
+.principal-workspace {
+  padding-inline: 0;
+}
+
+.principal-topbar,
+.principal-content-grid {
+  inline-size: min(
+    100%,
+    calc(var(--dashboard-content-width) + (var(--dashboard-page-padding) * 2))
+  );
+  margin-inline: auto;
+  padding-inline: var(--dashboard-page-padding);
+}
+
+.principal-content-grid {
+  padding-block-start: clamp(1rem, 2vw, 1.75rem);
+}
+
+.principal-topbar-title {
+  min-inline-size: 0;
+}
+
+.principal-topbar-title h1 {
+  margin: 4px 0 0;
+  color: var(--principal-navy);
+  font-size: clamp(1.35rem, 2vw, 1.75rem);
+  line-height: 1.2;
+}
+
+.principal-topbar-description {
+  margin: 4px 0 0;
+  color: var(--principal-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+/* A readable content scale shared by all dashboards, without altering navigation. */
+.student-content,
+.hod-page-content,
+.principal-main-column {
+  color: var(--dashboard-ink);
+  font-size: var(--dashboard-body-size);
+  line-height: 1.55;
+}
+
+.student-content h3,
+.hod-page-content h3,
+.principal-main-column h3 {
+  color: var(--dashboard-navy);
+  font-size: clamp(1.1rem, 1.4vw, 1.35rem);
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.student-content h4,
+.hod-page-content h4,
+.principal-main-column h4 {
+  color: var(--dashboard-navy);
+  font-size: clamp(1rem, 1.15vw, 1.125rem);
+  font-weight: 750;
+  line-height: 1.35;
+}
+
+.student-content :is(p, li, dd),
+.hod-page-content :is(p, li, dd),
+.principal-main-column :is(p, li, dd) {
+  font-size: var(--dashboard-body-size);
+  line-height: 1.55;
+}
+
+.student-content :is(label, input, select, textarea, button, th, td),
+.hod-page-content :is(label, input, select, textarea, button, th, td),
+.principal-main-column :is(label, input, select, textarea, button, th, td) {
+  font-size: var(--dashboard-body-size);
+}
+
+/* The HOD palette previously introduced purple and orange accents; use the shared blue/gold set. */
+.hod-page-content .purple {
+  background: #edf3f8;
+  color: var(--dashboard-blue);
+}
+
+.hod-page-content .orange {
+  background: #fff4dc;
+  color: #987121;
+}
+
+@media (max-width: 650px) {
+  .student-content,
+  .hod-page-content,
+  .principal-content-grid {
+    padding-block-end: 1.25rem;
+  }
+
+  .principal-topbar {
+    align-items: flex-start;
+    padding-block: 0.875rem;
+  }
+
+  .principal-profile small,
+  .principal-topbar-description {
+    display: none;
+  }
+
+  .student-content,
+  .hod-page-content,
+  .principal-main-column {
+    --dashboard-body-size: 0.875rem;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .student-content h3,
+  .student-content h4 {
+    color: #e8f1f6;
+  }
+}

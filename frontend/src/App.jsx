@@ -5,6 +5,7 @@ import StudentDashboard from "./StudentDashboard";
 import PasswordField from "./PasswordField";
 import useTemporaryMessageState from "./useTemporaryMessageState";
 import "./App.css";
+import "./DashboardLayout.css";
 
 const API_BASE = (
   import.meta.env.VITE_API_BASE ||
@@ -1300,7 +1301,7 @@ useEffect(() => {
       presidentSemester,
     ];
     if (cohortValues.some(Boolean) && !cohortValues.every(Boolean)) {
-      setElectionMessage("Select admission year, academic year and semester together, or leave the voter cohort unrestricted.");
+      setElectionMessage("Select admission year, academic year and semester together, or leave the representative source cohort unrestricted.");
       setElectionMessageType("error");
       return;
     }
@@ -2453,8 +2454,12 @@ const registeredBranchCount = dashboardBranches.length;
 
         <main className="principal-workspace">
           <header className="principal-topbar">
-            <div className="principal-breadcrumb">
-              UBDTCE / Administration / <strong>{activePage}</strong>
+            <div className="principal-topbar-title">
+              <p className="principal-breadcrumb">UBDTCE / PRINCIPAL PORTAL</p>
+              <h1>{activePage}</h1>
+              <p className="principal-topbar-description">
+                {pageDescriptions[principalSection] || "Manage college administration."}
+              </p>
             </div>
 
             <div className="principal-profile">
@@ -2469,14 +2474,6 @@ const registeredBranchCount = dashboardBranches.length;
 
           <div className="principal-content-grid">
             <section className="principal-main-column">
-              {principalSection !== "settings" && (
-                <div className="principal-page-heading">
-                  <div>
-                    <h1>{activePage}</h1>
-                    <p>{pageDescriptions[principalSection] || "Manage college administration."}</p>
-                  </div>
-                </div>
-              )}
               {principalSection === "overview" && (
                 <>
                   <section className="principal-welcome-panel">
@@ -3002,39 +2999,39 @@ const registeredBranchCount = dashboardBranches.length;
                           </select>
                         </div>
                         <div className="principal-election-field">
-                          <label htmlFor="presidentAdmissionYear">Admission year (optional)</label>
+                          <label htmlFor="presidentAdmissionYear">Representative admission year (optional)</label>
                           <select
                             id="presidentAdmissionYear"
                             value={presidentAdmissionYear}
                             onChange={(event) => setPresidentAdmissionYear(event.target.value)}
                           >
-                            <option value="">All student cohorts</option>
+                            <option value="">All completed CR/FR cohorts</option>
                             {ACADEMIC_YEARS.map((year) => (
                               <option key={year} value={year}>{year}</option>
                             ))}
                           </select>
                         </div>
                         <div className="principal-election-field">
-                          <label htmlFor="presidentAcademicYear">Academic year (optional)</label>
+                          <label htmlFor="presidentAcademicYear">Representative academic year (optional)</label>
                           <select
                             id="presidentAcademicYear"
                             value={presidentAcademicYear}
                             onChange={(event) => setPresidentAcademicYear(event.target.value)}
                           >
-                            <option value="">All academic years</option>
+                            <option value="">All completed CR/FR academic years</option>
                             {ACADEMIC_YEARS.map((year) => (
                               <option key={year} value={year}>{year}</option>
                             ))}
                           </select>
                         </div>
                         <div className="principal-election-field">
-                          <label htmlFor="presidentSemester">Semester (optional)</label>
+                          <label htmlFor="presidentSemester">Representative semester (optional)</label>
                           <select
                             id="presidentSemester"
                             value={presidentSemester}
                             onChange={(event) => setPresidentSemester(event.target.value)}
                           >
-                            <option value="">All semesters</option>
+                            <option value="">All completed CR/FR semesters</option>
                             {[1, 2, 3, 4, 5, 6, 7, 8].map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}
                           </select>
                         </div>
@@ -3044,7 +3041,7 @@ const registeredBranchCount = dashboardBranches.length;
                         <div className="principal-election-departments-heading">
                           <div>
                             <h3>Participating departments</h3>
-                            <p>Select the branches whose active students can participate.</p>
+                            <p>Select the branches whose official CR/FR winners can be selected as representatives.</p>
                           </div>
                           {activeElectionBranches.length > 0 && (
                             <div className="principal-election-selection-actions">
@@ -3515,7 +3512,6 @@ const registeredBranchCount = dashboardBranches.length;
         <span className="principal-settings-eyebrow">
           ACCOUNT PREFERENCES
         </span>
-        <h2>Settings</h2>
         <p>
           Manage your registered email addresses and passwords.
         </p>

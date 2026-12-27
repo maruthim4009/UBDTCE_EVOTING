@@ -843,6 +843,32 @@ def build_branded_email(
     return message
 
 
+def send_principal_election_open_email(email, student_name, election_title, closes_at):
+    """Notify one saved representative that their college ballot is open."""
+    safe_name = escape(student_name)
+    safe_title = escape(election_title)
+    closing_time = closes_at.astimezone(timezone.utc).strftime(
+        "%d %b %Y, %H:%M UTC"
+    )
+    message = build_branded_email(
+        "Your UBDTCE college election ballot is open",
+        email,
+        "College election voting is open",
+        "PRINCIPAL ELECTION NOTICE",
+        (
+            f"Hello {student_name},\n\n"
+            f"You were selected by the Principal as a representative for "
+            f"{election_title}. Your ballot is now open.\n\n"
+            f"Voting closes at {closing_time}. Sign in to the Student Portal "
+            "to review the approved candidates and cast your vote."
+        ),
+        f'<p style="font-size:15px;line-height:1.8;color:#475569">Hello {safe_name},</p>'
+        f'<p style="font-size:15px;line-height:1.8;color:#475569">You were selected by the Principal as a representative for <strong>{safe_title}</strong>. Your ballot is now open.</p>'
+        f'<p style="font-size:15px;line-height:1.8;color:#475569">Voting closes at <strong>{escape(closing_time)}</strong>. Sign in to the Student Portal to review the approved candidates and cast your vote.</p>',
+    )
+    deliver_email(message)
+
+
 def send_reset_email(email, token, account_role):
     """Send a one-time password recovery email in the shared brand style."""
 
@@ -3961,7 +3987,7 @@ def create_principal_election():
     ):
         return jsonify({
             "status": "error",
-            "message": "Select admission year, academic year, and semester together, or leave the voter cohort unrestricted.",
+            "message": "Select admission year, academic year, and semester together, or leave the representative source cohort unrestricted.",
         }), 400
     if admission_year is not None:
         if not valid_admission_year(admission_year):
@@ -3978,27 +4004,6 @@ def create_principal_election():
                 valid_branches = [row[0] for row in cur.fetchall()]
                 if valid_branches != branch_ids:
                     return jsonify({"status": "error", "message": "One or more selected branches do not exist or are inactive."}), 400
-
-                # Snapshot active students in the selected branches. The optional
-                # class filter makes college-election voter eligibility explicit;
-                # the CR/FR-winner rule applies to candidates, not to voters.
-                cur.execute("""
-                    SELECT COUNT(*)
-                    FROM students s
-                    JOIN accounts a ON a.id = s.account_id
-                    WHERE s.branch_id = ANY(%s)
-                      AND (%s::smallint IS NULL OR s.admission_year = %s)
-                      AND (%s::smallint IS NULL OR s.academic_year = %s)
-                      AND (%s::smallint IS NULL OR s.semester = %s)
-                      AND a.role = 'STUDENT'
-                      AND a.is_active = TRUE;
-                """, (
-                    branch_ids, admission_year, admission_year,
-                    academic_year, academic_year, semester, semester,
-                ))
-                eligible_count = cur.fetchone()[0]
-                if eligible_count == 0:
-                    return jsonify({"status": "error", "message": "No active students match the selected branches and academic cohort."}), 409
 
                 cur.execute("""
                     INSERT INTO elections (
@@ -4033,25 +4038,6 @@ def create_principal_election():
                         VALUES (%s, %s);
                     """, (election[0], branch_id))
 
-                cur.execute("""
-                    INSERT INTO voter_eligibility (election_id, student_id)
-                    SELECT %s, s.id
-                    FROM students s
-                    JOIN accounts a ON a.id = s.account_id
-                    WHERE s.branch_id = ANY(%s)
-                      AND (%s::smallint IS NULL OR s.admission_year = %s)
-                      AND (%s::smallint IS NULL OR s.academic_year = %s)
-                      AND (%s::smallint IS NULL OR s.semester = %s)
-                      AND a.role = 'STUDENT'
-                      AND a.is_active = TRUE;
-                """, (
-                    election[0], branch_ids, admission_year, admission_year,
-                    academic_year, academic_year, semester, semester,
-                ))
-                inserted_eligible_count = cur.rowcount
-                if inserted_eligible_count != eligible_count:
-                    raise RuntimeError("Voter eligibility rows could not be created consistently.")
-
                 write_audit_event(cur, "ELECTION_CREATED", {
                     "actor_account_id": session["account_id"],
                     "election_id": election[0],
@@ -4064,20 +4050,23 @@ def create_principal_election():
                     "academic_year": academic_year,
                     "semester": semester,
                     "duration_minutes": duration,
-                    "eligible_voters": eligible_count,
+                    # A college draft deliberately has no voters yet. Its
+                    # voter snapshot is populated exclusively from the
+                    # Principal's persisted CR/FR representative selection.
+                    "eligible_voters": 0,
                 }, election_id=election[0])
 
         return jsonify({
             "status": "ok",
             "message": (
                 f"{COLLEGE_ELECTION_POLICIES[election_type]['label']} election created as a draft. "
-                "Select official CR/FR winners to continue."
+                "Select official CR/FR winners to set the voter list and continue."
             ),
             "election": {
                 "id": election[0], "title": election[1],
                 "opens_at": election[2].isoformat(),
                 "closes_at": election[3].isoformat(),
-                "eligible_voters": eligible_count,
+                "eligible_voters": 0,
                 "admission_year": admission_year,
                 "academic_year": academic_year,
                 "semester": semester,
@@ -4136,7 +4125,7 @@ def update_principal_election(election_id):
         branch_ids = sorted(set(branch_ids))
         cohort = (data["admission_year"], data["academic_year"], data["semester"])
         if any(value is not None for value in cohort) and not all(value is not None for value in cohort):
-            return jsonify({"status": "error", "message": "Select admission year, academic year, and semester together, or leave the voter cohort unrestricted."}), 400
+            return jsonify({"status": "error", "message": "Select admission year, academic year, and semester together, or leave the representative source cohort unrestricted."}), 400
         if cohort[0] is not None and (
             not valid_admission_year(cohort[0])
             or not valid_admission_year(cohort[1])
@@ -4166,18 +4155,6 @@ def update_principal_election(election_id):
                     if [row[0] for row in cur.fetchall()] != branch_ids:
                         return jsonify({"status": "error", "message": "One or more selected branches do not exist or are inactive."}), 400
                     admission_year, academic_year, semester = cohort
-                    cur.execute("""
-                        SELECT COUNT(*) FROM students s
-                        JOIN accounts a ON a.id = s.account_id
-                        WHERE s.branch_id = ANY(%s)
-                          AND (%s::smallint IS NULL OR s.admission_year = %s)
-                          AND (%s::smallint IS NULL OR s.academic_year = %s)
-                          AND (%s::smallint IS NULL OR s.semester = %s)
-                          AND a.role = 'STUDENT' AND a.is_active = TRUE;
-                    """, (branch_ids, admission_year, admission_year, academic_year, academic_year, semester, semester))
-                    eligible_count = cur.fetchone()[0]
-                    if not eligible_count:
-                        return jsonify({"status": "error", "message": "No active students match the selected branches and academic cohort."}), 409
                     updates.update({"admission_year": admission_year, "academic_year": academic_year, "semester": semester})
 
                 if updates:
@@ -4191,15 +4168,6 @@ def update_principal_election(election_id):
                     for branch_id in branch_ids:
                         cur.execute("INSERT INTO election_eligible_branches (election_id, branch_id) VALUES (%s, %s);", (election_id, branch_id))
                     cur.execute("DELETE FROM voter_eligibility WHERE election_id = %s;", (election_id,))
-                    cur.execute("""
-                        INSERT INTO voter_eligibility (election_id, student_id)
-                        SELECT %s, s.id FROM students s JOIN accounts a ON a.id = s.account_id
-                        WHERE s.branch_id = ANY(%s)
-                          AND (%s::smallint IS NULL OR s.admission_year = %s)
-                          AND (%s::smallint IS NULL OR s.academic_year = %s)
-                          AND (%s::smallint IS NULL OR s.semester = %s)
-                          AND a.role = 'STUDENT' AND a.is_active = TRUE;
-                    """, (election_id, branch_ids, admission_year, admission_year, academic_year, academic_year, semester, semester))
                     cur.execute("DELETE FROM college_election_representative_selections WHERE election_id = %s;", (election_id,))
                 write_audit_event(cur, "PRINCIPAL_ELECTION_UPDATED", {
                     "election_id": election_id, "updated_by": session["account_id"],
@@ -4446,10 +4414,7 @@ def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
           ON source.id = official_winner.candidate_id
          AND source.election_id = official_winner.election_id
         JOIN elections source_election ON source_election.id = source.election_id
-        JOIN accounts source_hod ON source_hod.id = source_election.created_by
-        JOIN hod_assignments source_hod_assignment
-          ON source_hod_assignment.account_id = source_hod.id
-         AND source_hod_assignment.branch_id = source_election.branch_id
+        JOIN elections target_election ON target_election.id = %s
         JOIN students s ON s.id = source.student_id
         JOIN accounts a ON a.id = s.account_id
         JOIN branches b ON b.id = s.branch_id
@@ -4459,7 +4424,18 @@ def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
           AND source_election.branch_id IS NOT NULL
           AND source_election.status = 'CLOSED'
           AND source_election.branch_id = s.branch_id
-          AND source_hod.role = 'HOD'
+          AND (
+              target_election.admission_year IS NULL
+              OR source_election.admission_year = target_election.admission_year
+          )
+          AND (
+              target_election.academic_year IS NULL
+              OR source_election.academic_year = target_election.academic_year
+          )
+          AND (
+              target_election.semester IS NULL
+              OR source_election.semester = target_election.semester
+          )
           AND official_winner.winner_status IN ('WINNER', 'TIED')
           AND source.is_approved = TRUE
           AND source.review_status = 'APPROVED'
@@ -4468,7 +4444,7 @@ def _principal_eligible_candidates(cur, election_id, election_type, usn=None):
           AND a.is_active = TRUE
           AND b.is_active = TRUE
         ORDER BY b.name, s.usn, source_election.closes_at DESC, source.id;
-    """, (election_id, winner_types, usn, usn))
+    """, (election_id, election_id, winner_types, usn, usn))
     return cur.fetchall()
 
 
@@ -4476,6 +4452,41 @@ def _principal_eligible_candidate(cur, election_id, election_type, usn):
     """Return one policy-eligible student for registration, if present."""
     candidates = _principal_eligible_candidates(cur, election_id, election_type, usn)
     return candidates[0] if candidates else None
+
+
+def _sync_principal_representative_voter_eligibility(cur, election_id):
+    """Make a college ballot's voter list exactly match its saved selection.
+
+    This is intentionally derived from the persisted selection rows, never
+    from branches, cohorts, request data, or raw CR/FR winner records.  It
+    prevents an unselected student from receiving a President ballot even if
+    they won another representative election in an eligible branch.
+    """
+    cur.execute("DELETE FROM voter_eligibility WHERE election_id = %s;", (election_id,))
+    cur.execute("""
+        INSERT INTO voter_eligibility (election_id, student_id)
+        SELECT selection.election_id, selection.student_id
+        FROM college_election_representative_selections selection
+        JOIN students s ON s.id = selection.student_id
+        JOIN accounts a ON a.id = s.account_id
+        JOIN branches b ON b.id = s.branch_id
+        WHERE selection.election_id = %s
+          AND a.role = 'STUDENT'
+          AND a.is_active = TRUE
+          AND b.is_active = TRUE;
+    """, (election_id,))
+    inserted_count = cur.rowcount
+    cur.execute("""
+        SELECT COUNT(*)
+        FROM college_election_representative_selections
+        WHERE election_id = %s;
+    """, (election_id,))
+    selected_count = cur.fetchone()[0]
+    if inserted_count != selected_count:
+        raise RuntimeError(
+            "Representative voter eligibility could not be synchronized."
+        )
+    return selected_count
 
 
 def _principal_ballot_readiness(cur, election):
@@ -4520,9 +4531,26 @@ def _principal_ballot_readiness(cur, election):
         if candidate[4] and candidate[5] == "APPROVED":
             approved_candidate_count += 1
 
+    cur.execute("""
+        SELECT student_id
+        FROM college_election_representative_selections
+        WHERE election_id = %s;
+    """, (election[0],))
+    selected_representative_ids = {row[0] for row in cur.fetchall()}
+    cur.execute("""
+        SELECT student_id
+        FROM voter_eligibility
+        WHERE election_id = %s;
+    """, (election[0],))
+    eligible_voter_ids = {row[0] for row in cur.fetchall()}
+
     return {
         "approved_candidate_count": approved_candidate_count,
         "invalid_assignment_count": invalid_assignment_count,
+        "voter_eligibility_matches_selection": (
+            bool(selected_representative_ids)
+            and eligible_voter_ids == selected_representative_ids
+        ),
     }
 
 
@@ -4673,10 +4701,14 @@ def replace_principal_election_representatives(election_id):
                             source_candidate_id, selected_by
                         ) VALUES (%s, %s, %s, %s, %s);
                     """, (election_id, row[2], row[1], row[0], session["account_id"]))
+                selected_count = _sync_principal_representative_voter_eligibility(
+                    cur, election_id
+                )
                 write_audit_event(cur, "PRINCIPAL_REPRESENTATIVES_SELECTED", {
                     "election_id": election_id,
                     "source_candidate_ids": source_candidate_ids,
-                    "selected_count": len(selected_rows),
+                    "selected_count": selected_count,
+                    "eligible_voters": selected_count,
                     "selected_by": session["account_id"],
                 }, election_id)
                 representatives = _principal_representative_selection_payload(
@@ -4732,6 +4764,24 @@ def continue_principal_representative_selection(election_id):
                     return jsonify({
                         "status": "error",
                         "message": "One or more saved students are no longer eligible official CR/FR winners for this draft.",
+                    }), 409
+
+                cur.execute("""
+                    SELECT student_id
+                    FROM college_election_representative_selections
+                    WHERE election_id = %s;
+                """, (election_id,))
+                selected_student_ids = {row[0] for row in cur.fetchall()}
+                cur.execute("""
+                    SELECT student_id
+                    FROM voter_eligibility
+                    WHERE election_id = %s;
+                """, (election_id,))
+                eligible_voter_ids = {row[0] for row in cur.fetchall()}
+                if eligible_voter_ids != selected_student_ids:
+                    return jsonify({
+                        "status": "error",
+                        "message": "The voter list is out of sync with the saved representatives. Save the selection again before continuing.",
                     }), 409
 
         return jsonify({
@@ -4921,9 +4971,14 @@ def review_principal_election_candidate(election_id, candidate_id, action):
                         "message": "Candidates cannot be reviewed after voting starts.",
                     }), 409
                 cur.execute("""
-                    SELECT c.student_id, s.usn
+                    SELECT c.student_id, s.usn, c.symbol_key,
+                           c.preserved_symbol_key, selection.source_candidate_id,
+                           selection.source_election_id
                     FROM candidates c
                     JOIN students s ON s.id = c.student_id
+                    LEFT JOIN college_election_representative_selections selection
+                      ON selection.election_id = c.election_id
+                     AND selection.student_id = c.student_id
                     WHERE c.id = %s AND c.election_id = %s
                     FOR UPDATE OF c;
                 """, (candidate_id, election_id))
@@ -4931,6 +4986,25 @@ def review_principal_election_candidate(election_id, candidate_id, action):
                 if not candidate:
                     return jsonify({"status": "error", "message": "Candidate not found."}), 404
                 approved = action == "approve"
+                if approved:
+                    official_sources = {
+                        (row[0], row[1], row[2]): row[6]
+                        for row in _principal_eligible_candidates(
+                            cur, election_id, election[3]
+                        )
+                    }
+                    source_symbol_key = official_sources.get(
+                        (candidate[4], candidate[5], candidate[0])
+                    )
+                    if (
+                        not valid_candidate_symbol(source_symbol_key)
+                        or candidate[2] is not None
+                        or candidate[3] != source_symbol_key
+                    ):
+                        return jsonify({
+                            "status": "error",
+                            "message": "Only a saved official CR/FR representative with its recorded source symbol can be approved.",
+                        }), 409
                 review_status = "APPROVED" if approved else "REJECTED"
                 cur.execute("""
                     UPDATE candidates
@@ -4987,6 +5061,11 @@ def publish_principal_election(election_id):
                         "status": "error",
                         "message": "Every candidate must still match a saved official CR/FR winner and the recorded source symbol.",
                     }), 409
+                if not readiness["voter_eligibility_matches_selection"]:
+                    return jsonify({
+                        "status": "error",
+                        "message": "The voter list must contain exactly the saved Principal-selected representatives. Save the selection again before publishing.",
+                    }), 409
                 if readiness["approved_candidate_count"] < 1:
                     return jsonify({
                         "status": "error",
@@ -5022,6 +5101,9 @@ def start_principal_election(election_id):
     if auth_error:
         return auth_error
 
+    notification_recipients = []
+    election_title = "College election"
+    closes_at = None
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
@@ -5041,11 +5123,30 @@ def start_principal_election(election_id):
                         "status": "error",
                         "message": "Every candidate must still match a saved official CR/FR winner and the recorded source symbol.",
                     }), 409
+                if not readiness["voter_eligibility_matches_selection"]:
+                    return jsonify({
+                        "status": "error",
+                        "message": "The voter list must contain exactly the saved Principal-selected representatives. Save the selection again before starting voting.",
+                    }), 409
                 if readiness["approved_candidate_count"] < 1:
                     return jsonify({
                         "status": "error",
                         "message": "Approve at least one valid candidate for the configured college position before starting voting.",
                     }), 409
+                # The notification list is read from the same saved
+                # representative selection that defines voter eligibility.
+                # No branch-wide or CR/FR-wide student lookup is permitted.
+                cur.execute("""
+                    SELECT a.email, s.full_name
+                    FROM college_election_representative_selections selection
+                    JOIN students s ON s.id = selection.student_id
+                    JOIN accounts a ON a.id = s.account_id
+                    WHERE selection.election_id = %s
+                      AND a.role = 'STUDENT'
+                      AND a.is_active = TRUE
+                    ORDER BY selection.id;
+                """, (election_id,))
+                notification_recipients = cur.fetchall()
                 cur.execute("""
                     WITH start_time AS (SELECT clock_timestamp() AS started_at)
                     UPDATE elections e
@@ -5057,12 +5158,25 @@ def start_principal_election(election_id):
                     RETURNING e.opens_at, e.closes_at;
                 """, (election_id,))
                 opens_at, closes_at = cur.fetchone()
+                election_title = election[1]
                 write_audit_event(cur, "PRINCIPAL_ELECTION_STARTED", {
                     "election_id": election_id,
                     "approved_candidates": readiness["approved_candidate_count"],
                     "duration_minutes": election[7],
                     "started_by": session["account_id"],
+                    "notification_recipient_count": len(notification_recipients),
                 }, election_id)
+        # Email delivery is intentionally after the election transaction has
+        # committed: a temporary SMTP failure must not roll back or reopen an
+        # already-authorized ballot. Recipients remain limited to the saved
+        # representative rows above.
+        for recipient_email, recipient_name in notification_recipients:
+            try:
+                send_principal_election_open_email(
+                    recipient_email, recipient_name, election_title, closes_at
+                )
+            except Exception:
+                app.logger.exception("Principal election notification failed")
         return jsonify({
             "status": "ok",
             "message": "College-wide election started successfully.",
@@ -8846,7 +8960,16 @@ def student_dashboard():
                     JOIN elections e ON e.id = ve.election_id
                     LEFT JOIN voter_participation vp
                       ON vp.election_id = ve.election_id AND vp.student_id = ve.student_id
-                    WHERE ve.student_id = %s;
+                    WHERE ve.student_id = %s
+                      AND (
+                          e.election_type <> 'PRESIDENT'
+                          OR EXISTS (
+                              SELECT 1
+                              FROM college_election_representative_selections selection
+                              WHERE selection.election_id = e.id
+                                AND selection.student_id = ve.student_id
+                          )
+                      );
                 """, (student_id,))
                 counts = cur.fetchone()
         return jsonify({
@@ -8891,10 +9014,22 @@ def list_student_elections():
                       ON ve.election_id = e.id AND ve.student_id = %s
                     LEFT JOIN branches b ON b.id = e.branch_id
                     WHERE (
-                        e.status = 'OPEN'
-                        AND e.opens_at <= CURRENT_TIMESTAMP
-                        AND e.closes_at > CURRENT_TIMESTAMP
-                    ) OR e.status = 'CLOSED'
+                        (
+                            e.status = 'OPEN'
+                            AND e.opens_at <= CURRENT_TIMESTAMP
+                            AND e.closes_at > CURRENT_TIMESTAMP
+                        )
+                        OR e.status = 'CLOSED'
+                      )
+                      AND (
+                          e.election_type <> 'PRESIDENT'
+                          OR EXISTS (
+                              SELECT 1
+                              FROM college_election_representative_selections selection
+                              WHERE selection.election_id = e.id
+                                AND selection.student_id = ve.student_id
+                          )
+                      )
                     ORDER BY e.opens_at DESC, e.id DESC;
                 """, (student[0], student[0]))
                 rows = cur.fetchall()
@@ -8976,7 +9111,7 @@ def cast_student_vote(election_id):
                 student_id = student[0]
                 # Lock the election so its lifecycle cannot change during ballot submission.
                 cur.execute("""
-                    SELECT id, status, opens_at, closes_at
+                    SELECT id, election_type, status, opens_at, closes_at
                     FROM elections
                     WHERE id = %s
                     FOR UPDATE;
@@ -8984,12 +9119,23 @@ def cast_student_vote(election_id):
                 election = cur.fetchone()
                 if not election:
                     return jsonify({"status": "error", "message": "Election not found."}), 404
-                if election[1] != "OPEN" or election[2] > __import__("datetime").datetime.now(timezone.utc) or election[3] <= __import__("datetime").datetime.now(timezone.utc):
+                if election[2] != "OPEN" or election[3] > __import__("datetime").datetime.now(timezone.utc) or election[4] <= __import__("datetime").datetime.now(timezone.utc):
                     return jsonify({"status": "error", "message": "Voting is not open for this election."}), 409
                 cur.execute("""
-                    SELECT 1 FROM voter_eligibility
-                    WHERE election_id = %s AND student_id = %s;
-                """, (election_id, student_id))
+                    SELECT 1
+                    FROM voter_eligibility ve
+                    WHERE ve.election_id = %s
+                      AND ve.student_id = %s
+                      AND (
+                          %s <> 'PRESIDENT'
+                          OR EXISTS (
+                              SELECT 1
+                              FROM college_election_representative_selections selection
+                              WHERE selection.election_id = ve.election_id
+                                AND selection.student_id = ve.student_id
+                          )
+                      );
+                """, (election_id, student_id, election[1]))
                 if not cur.fetchone():
                     return jsonify({"status": "error", "message": "You are not eligible for this election."}), 403
                 cur.execute("""
@@ -9054,6 +9200,15 @@ def student_voting_history():
                       ON vp.election_id = ve.election_id
                      AND vp.student_id = ve.student_id
                     WHERE ve.student_id = %s
+                      AND (
+                          e.election_type <> 'PRESIDENT'
+                          OR EXISTS (
+                              SELECT 1
+                              FROM college_election_representative_selections selection
+                              WHERE selection.election_id = e.id
+                                AND selection.student_id = ve.student_id
+                          )
+                      )
                     ORDER BY e.opens_at DESC, e.id DESC;
                 """, (student[0],))
                 history = [
@@ -9074,11 +9229,12 @@ def student_voting_history():
 @app.get("/api/student/elections/<int:election_id>/results")
 @limiter.limit("60 per minute")
 def student_election_results(election_id):
-    """Return a closed election's official aggregate to an eligible student.
+    """Return a closed non-President election aggregate to an eligible student.
 
     Eligible students can see the aggregate after official closure whether or
-    not they voted. The aggregate contains no ballots, voter identities, or
-    association between a participant and a candidate choice.
+    not they voted. President results remain Principal-only. The aggregate
+    contains no ballots, voter identities, or association between a
+    participant and a candidate choice.
     """
     auth_error = require_student()
     if auth_error:
@@ -9090,7 +9246,7 @@ def student_election_results(election_id):
                 if not student:
                     return jsonify({"status": "error", "message": "Student profile was not found."}), 404
                 cur.execute("""
-                    SELECT e.status,
+                    SELECT e.status, e.election_type,
                            EXISTS(
                                SELECT 1
                                FROM voter_eligibility ve
@@ -9105,7 +9261,15 @@ def student_election_results(election_id):
                         "status": "error",
                         "message": "Election not found.",
                     }), 404
-                if not election[1]:
+                # President outcomes are an administrative record. Even a
+                # selected representative may vote in that election, but
+                # only the Principal may retrieve its aggregate result.
+                if election[1] == "PRESIDENT":
+                    return jsonify({
+                        "status": "error",
+                        "message": "President election results are available only to the Principal.",
+                    }), 403
+                if not election[2]:
                     return jsonify({
                         "status": "error",
                         "message": "You are not eligible to view this election's results.",

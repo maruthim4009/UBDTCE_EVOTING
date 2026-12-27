@@ -1082,9 +1082,8 @@ async function handleConfirmImport() {
                 </div>
               </section>
 
-              <section className="hod-section-heading">
+              <section className="hod-section-heading" aria-label="Overview summary">
                 <div>
-                  <h2>Overview</h2>
                   <p>Your department at a glance.</p>
                 </div>
               </section>
@@ -1167,14 +1166,6 @@ async function handleConfirmImport() {
             <section className="hod-students-module">
 
               {activePage === "students" && <>
-              <header className="hod-student-management-hero">
-                <div>
-                  <span>STUDENT MANAGEMENT</span>
-                  <h2>Manage student records</h2>
-                </div>
-                <span className="hod-student-management-mark" aria-hidden="true">♙</span>
-              </header>
-
               {importPreview ? (
                 <section className="hod-import-review-workspace" aria-labelledby="import-review-title">
                   <section className="hod-import-preview">
@@ -1504,17 +1495,6 @@ async function handleConfirmImport() {
               </>}
 
               {activePage === "registered-students" && <>
-              <header className="hod-registered-students-hero">
-                <div>
-                  <span>STUDENT DIRECTORY</span>
-                  <h2>Registered students</h2>
-                </div>
-                <div className="hod-registered-students-total">
-                  <strong>{studentPagination?.total_students ?? "—"}</strong>
-                  <span>students</span>
-                </div>
-              </header>
-
               <section className="hod-student-panel hod-registered-students-panel">
                 <div className="hod-directory-heading">
                   <h3>Student records</h3>
@@ -1796,7 +1776,7 @@ async function handleConfirmImport() {
 {activePage === "elections" && (
   <section className="hod-election-module">
     <header className="hod-election-hero">
-        <div><span>DEPARTMENT ELECTIONS</span><h2>Branch elections</h2><p>Create, review, and conduct elections.</p></div>
+        <div><span>DEPARTMENT ELECTIONS</span><p>Create, review, and conduct elections.</p></div>
       <div aria-hidden="true">▣</div>
     </header>
     <div className="hod-election-workspace">
@@ -1836,7 +1816,6 @@ async function handleConfirmImport() {
     <header className="hod-candidate-hero">
       <div>
         <span className="hod-candidate-eyebrow">ELECTION CONTROL</span>
-        <h2>Candidate management</h2>
         <p>Register, assign a unique election symbol, and review each candidate before voting opens.</p>
       </div>
       <div className="hod-candidate-hero-mark" aria-hidden="true">★</div>
@@ -1908,9 +1887,9 @@ async function handleConfirmImport() {
 )}
 
 {activePage === "results" && (
-  <section className="hod-results-module" aria-labelledby="hod-results-heading">
+  <section className="hod-results-module" aria-label="Election results">
     <header className="hod-results-hero">
-      <div><span>FINAL RESULTS</span><h2 id="hod-results-heading">Election results</h2><p>Review closed ballot outcomes and aggregate turnout. Individual ballot choices remain private.</p></div>
+      <div><span>FINAL RESULTS</span><p>Review closed ballot outcomes and aggregate turnout. Individual ballot choices remain private.</p></div>
       <div className="hod-results-hero-mark" aria-hidden="true">▥</div>
     </header>
     <section className="hod-results-picker" aria-label="Closed elections">

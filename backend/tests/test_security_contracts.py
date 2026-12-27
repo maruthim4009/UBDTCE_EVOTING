@@ -366,10 +366,19 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertFalse(is_retryable_email_failure(smtplib.SMTPResponseException(550, b"rejected")))
         self.assertTrue(is_retryable_email_failure(TimeoutError("test timeout")))
 
-    def test_presidential_voter_snapshot_is_not_limited_to_cr_holders(self):
+    def test_presidential_voter_snapshot_is_derived_from_saved_representatives(self):
         source = inspect.getsource(create_principal_election)
-        self.assertNotIn("AND s.is_cr = TRUE", source)
-        self.assertIn("the CR/FR-winner rule applies to candidates, not to voters", source)
+        self.assertNotIn("INSERT INTO voter_eligibility", source)
+        self.assertIn("voter snapshot is populated exclusively", source)
+
+        from app import _sync_principal_representative_voter_eligibility
+
+        sync_source = inspect.getsource(
+            _sync_principal_representative_voter_eligibility
+        )
+        self.assertIn("college_election_representative_selections", sync_source)
+        self.assertIn("DELETE FROM voter_eligibility", sync_source)
+        self.assertIn("INSERT INTO voter_eligibility", sync_source)
 
     def test_college_candidate_policy_is_enforced_server_side(self):
         self.assertEqual(
@@ -395,6 +404,7 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         readiness_source = inspect.getsource(_principal_ballot_readiness)
         self.assertIn("_principal_eligible_candidates", readiness_source)
         self.assertIn("preserved_symbol_key", readiness_source)
+        self.assertIn("voter_eligibility_matches_selection", readiness_source)
         start_source = inspect.getsource(start_principal_election)
         self.assertIn('election[4] != "SCHEDULED"', start_source)
         self.assertIn("_principal_ballot_readiness", start_source)
@@ -406,11 +416,38 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         source = inspect.getsource(_principal_eligible_candidates)
         self.assertIn("official_winner.winner_status IN ('WINNER', 'TIED')", source)
         self.assertIn("source_election.branch_id = s.branch_id", source)
-        self.assertIn("source_hod.role = 'HOD'", source)
-        self.assertIn("hod_assignments source_hod_assignment", source)
         self.assertIn("election_eligible_branches", source)
         self.assertNotIn("legacy_candidate_totals", source)
         self.assertNotIn("legacy_winners", source)
+
+    def test_president_results_are_not_exposed_to_students(self):
+        from app import (
+            cast_student_vote,
+            list_student_elections,
+            student_dashboard,
+            student_election_results,
+            student_voting_history,
+        )
+
+        source = inspect.getsource(student_election_results)
+        self.assertIn('election[1] == "PRESIDENT"', source)
+        self.assertIn("available only to the Principal", source)
+
+        root = Path(__file__).resolve().parents[2]
+        student_dashboard = (root / "frontend" / "src" / "StudentDashboard.jsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('election.election_type !== "PRESIDENT"', student_dashboard)
+
+        for endpoint in (
+            student_dashboard,
+            list_student_elections,
+            student_voting_history,
+            cast_student_vote,
+        ):
+            endpoint_source = inspect.getsource(endpoint)
+            self.assertIn("college_election_representative_selections", endpoint_source)
+            self.assertIn("'PRESIDENT'", endpoint_source)
 
     def test_hod_results_load_the_first_closed_election_when_opened(self):
         root = Path(__file__).resolve().parents[2]

@@ -881,45 +881,6 @@
   gap: 22px;
 }
 
-.hod-student-management-hero {
-  align-items: center;
-  background: linear-gradient(125deg, #153a5b, #244f76);
-  border: 1px solid #1d496e;
-  border-radius: 14px;
-  box-shadow: 0 10px 25px rgba(20, 51, 81, 0.14);
-  color: #fff;
-  display: flex;
-  justify-content: space-between;
-  min-height: 122px;
-  padding: 25px 29px;
-}
-
-.hod-student-management-hero > div > span {
-  color: #e8c66e;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1.45px;
-}
-
-.hod-student-management-hero h2 {
-  font-size: 27px;
-  letter-spacing: -0.35px;
-  margin: 8px 0 0;
-}
-
-.hod-student-management-mark {
-  align-items: center;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 12px;
-  color: #f0d687;
-  display: flex;
-  font-size: 31px;
-  height: 58px;
-  justify-content: center;
-  width: 58px;
-}
-
 .hod-student-management-grid {
   align-items: start;
   display: grid;
@@ -976,55 +937,6 @@
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 3px 12px rgba(25, 45, 70, 0.035);
-}
-
-.hod-registered-students-hero {
-  align-items: center;
-  background: linear-gradient(125deg, #153a5b, #244f76);
-  border: 1px solid #1d496e;
-  border-radius: 14px;
-  box-shadow: 0 10px 25px rgba(20, 51, 81, 0.14);
-  color: #fff;
-  display: flex;
-  justify-content: space-between;
-  min-height: 122px;
-  padding: 25px 29px;
-}
-
-.hod-registered-students-hero > div:first-child > span {
-  color: #e8c66e;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1.45px;
-}
-
-.hod-registered-students-hero h2 {
-  font-size: 27px;
-  letter-spacing: -0.35px;
-  margin: 8px 0 0;
-}
-
-.hod-registered-students-total {
-  align-items: flex-end;
-  border-left: 1px solid rgba(255, 255, 255, 0.23);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 100px;
-  padding-left: 25px;
-}
-
-.hod-registered-students-total strong {
-  color: #fff;
-  font-size: 29px;
-  line-height: 1;
-}
-
-.hod-registered-students-total span {
-  color: #d5e0ea;
-  font-size: 12px;
-  font-weight: 650;
-  text-transform: uppercase;
 }
 
 .hod-registered-students-panel {
@@ -1588,26 +1500,6 @@
 
   .hod-student-panel {
     padding: 18px;
-  }
-
-  .hod-registered-students-hero {
-    align-items: flex-start;
-    min-height: 0;
-    padding: 21px;
-  }
-
-  .hod-student-management-hero {
-    min-height: 0;
-    padding: 21px;
-  }
-
-  .hod-student-management-mark {
-    display: none;
-  }
-
-  .hod-registered-students-total {
-    min-width: auto;
-    padding-left: 17px;
   }
 
   .hod-import-controls,
