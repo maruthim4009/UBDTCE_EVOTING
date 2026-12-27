@@ -3822,6 +3822,1533 @@ a:focus-visible {
   }
 }
 
+/* ========================================================================
+   PRINCIPAL ELECTION WORKFLOW — premium administration workspace refresh
+   Scoped to the election routes so Student and HOD portal styles remain
+   untouched. This layer intentionally follows legacy page rules.
+   ======================================================================== */
+.principal-app-shell .principal-election-flow {
+  --election-navy: #102a43;
+  --election-blue: #1f5b9b;
+  --election-blue-soft: #edf5ff;
+  --election-gold: #b8872e;
+  --election-gold-soft: #fff7e7;
+  --election-ink: #1c3148;
+  --election-muted: #65778b;
+  --election-border: #dbe5ef;
+  --election-canvas: #f6f8fb;
+  display: grid;
+  width: 100%;
+  gap: 18px;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  overflow: hidden;
+  min-height: 118px;
+  padding: 20px 22px;
+  border: 1px solid #b9d6f3;
+  border-radius: 16px;
+  background: linear-gradient(112deg, #103961 0%, #145891 58%, #2a74b3 100%);
+  box-shadow: 0 12px 28px rgba(16, 57, 97, 0.13);
+  color: #fff;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner::after {
+  position: absolute;
+  right: -36px;
+  bottom: -70px;
+  width: 210px;
+  height: 210px;
+  border: 1px solid rgba(255, 255, 255, 0.17);
+  border-radius: 50%;
+  content: "";
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__icon {
+  display: grid;
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f9d98c;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__copy,
+.principal-app-shell .principal-election-flow .principal-workflow-banner__aside {
+  z-index: 1;
+  min-width: 0;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__copy > span {
+  display: block;
+  margin-bottom: 5px;
+  color: #d7e9ff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner h2 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(19px, 2vw, 24px);
+  font-weight: 760;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner p {
+  max-width: 720px;
+  margin: 6px 0 0;
+  color: #e1efff;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__aside {
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-step {
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 224, 151, 0.53);
+  border-radius: 999px;
+  background: rgba(9, 38, 68, 0.25);
+  color: #ffe4a3;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__stats {
+  display: flex;
+  gap: 8px;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__stats > div {
+  min-width: 74px;
+  padding: 7px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 9px;
+  background: rgba(7, 32, 59, 0.2);
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__stats strong,
+.principal-app-shell .principal-election-flow .principal-workflow-banner__stats span {
+  display: block;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__stats strong {
+  color: #fff;
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.principal-app-shell .principal-election-flow .principal-workflow-banner__stats span {
+  margin-top: 3px;
+  color: #d5e7fa;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-panel,
+.principal-app-shell .principal-election-flow .principal-draft-list-panel,
+.principal-app-shell .principal-election-flow .principal-selection-panel,
+.principal-app-shell .principal-election-flow .principal-results-panel {
+  margin: 0 !important;
+  padding: 22px !important;
+  border: 1px solid var(--election-border) !important;
+  border-radius: 15px !important;
+  background: #fff !important;
+  box-shadow: 0 8px 24px rgba(28, 49, 72, 0.045) !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-management-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0 0 19px !important;
+  padding: 0 0 16px !important;
+  border-bottom: 1px solid #e9eef4 !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-section-kicker {
+  margin-bottom: 6px;
+  color: #a36f19;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-panel-heading h2 {
+  color: var(--election-navy) !important;
+  font-size: 20px !important;
+  font-weight: 760 !important;
+  letter-spacing: -0.025em;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-panel-heading p {
+  max-width: 680px;
+  color: var(--election-muted) !important;
+  font-size: 12px !important;
+  line-height: 1.55 !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-form {
+  gap: 20px !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 16px !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field--wide {
+  grid-column: 1 / -1;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field label {
+  color: #31445a !important;
+  font-size: 12px !important;
+  font-weight: 750 !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field label span {
+  color: #8998a8;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field input,
+.principal-app-shell .principal-election-flow .principal-election-field select,
+.principal-app-shell .principal-election-flow .principal-election-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #ccd8e5;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--election-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field textarea {
+  min-height: 80px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field input::placeholder,
+.principal-app-shell .principal-election-flow .principal-election-field textarea::placeholder {
+  color: #9aa7b5;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field input:focus,
+.principal-app-shell .principal-election-flow .principal-election-field select:focus,
+.principal-app-shell .principal-election-flow .principal-election-field textarea:focus {
+  border-color: #3b78b5 !important;
+  box-shadow: 0 0 0 3px rgba(59, 120, 181, 0.14) !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-field-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #75869a;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.principal-app-shell .principal-election-flow .principal-field-hint svg {
+  width: 12px;
+  height: 12px;
+  color: #3b78b5;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field--cohort-heading {
+  margin: 3px 0 -4px;
+  padding-top: 14px;
+  border-top: 1px solid #e8edf3;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field--cohort-heading > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field--cohort-heading strong {
+  color: var(--election-navy);
+  font-size: 13px;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-field--cohort-heading span {
+  color: #78899a;
+  font-size: 11px;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-departments {
+  padding: 17px;
+  border: 1px solid #e0e8f0;
+  border-radius: 12px;
+  background: #fbfcfe;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-departments-heading h3 {
+  color: var(--election-navy) !important;
+  font-size: 14px !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-departments-heading p {
+  color: #718297 !important;
+  font-size: 11px !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-selection-actions span {
+  border-color: #ecdcb7 !important;
+  background: var(--election-gold-soft) !important;
+  color: #865c17 !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-selection-actions button,
+.principal-app-shell .principal-election-flow .principal-selection-toolbar__actions button {
+  min-height: 31px;
+  padding: 6px 10px;
+  border: 1px solid #d4e0ec;
+  border-radius: 7px;
+  background: #fff;
+  color: #315a82;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-selection-actions button:hover:not(:disabled),
+.principal-app-shell .principal-election-flow .principal-selection-toolbar__actions button:hover:not(:disabled) {
+  border-color: #9ab9da;
+  background: #f1f7fd;
+  color: #174a78;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-panel .principal-branch-picker {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important;
+  gap: 9px !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-panel .principal-branch-picker > label {
+  min-height: 62px !important;
+  border-color: #dbe5ef !important;
+  border-radius: 9px !important;
+  background: #fff !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-panel .principal-branch-picker > label:hover {
+  border-color: #8bb4dd !important;
+  background: #f8fbff !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-panel .principal-branch-picker > label.selected {
+  border-color: #5a92c9 !important;
+  background: #f1f7fd !important;
+  box-shadow: inset 0 0 0 1px rgba(58, 123, 185, 0.08) !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-branch-code {
+  border-color: #cfe1f3 !important;
+  background: #edf6ff !important;
+  color: #26639c !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-check {
+  color: #207047 !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-form-footer {
+  padding-top: 16px !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-form-footer .principal-primary-button,
+.principal-app-shell .principal-election-flow .principal-selection-footer .principal-primary-button,
+.principal-app-shell .principal-election-flow .principal-selection-footer .principal-secondary-button,
+.principal-app-shell .principal-election-flow .principal-secondary-button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  border-radius: 8px !important;
+  font-size: 12px !important;
+  font-weight: 760 !important;
+  transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.principal-app-shell .principal-election-flow .principal-primary-button {
+  border-color: #173d63 !important;
+  background: #173d63 !important;
+  color: #fff !important;
+  box-shadow: 0 4px 10px rgba(23, 61, 99, 0.14);
+}
+
+.principal-app-shell .principal-election-flow .principal-primary-button:hover:not(:disabled) {
+  border-color: #20598f !important;
+  background: #20598f !important;
+  box-shadow: 0 7px 15px rgba(23, 61, 99, 0.19);
+  transform: translateY(-1px);
+}
+
+.principal-app-shell .principal-election-flow .principal-secondary-button {
+  border-color: #c8d8e8 !important;
+  background: #fff !important;
+  color: #275981 !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-secondary-button:hover:not(:disabled) {
+  border-color: #90b5d9 !important;
+  background: #f1f7fd !important;
+  transform: translateY(-1px);
+}
+
+.principal-app-shell .principal-election-flow button:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.principal-app-shell .principal-election-flow button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.principal-app-shell .principal-election-flow .principal-feedback {
+  border-radius: 9px;
+}
+
+.principal-app-shell .principal-election-flow .principal-empty-state {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 92px;
+  padding: 17px;
+  border: 1px dashed #cbd9e6;
+  border-radius: 11px;
+  background: #fbfdff;
+}
+
+.principal-app-shell .principal-election-flow .principal-empty-state > svg {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 9px;
+  border-radius: 10px;
+  background: #eaf4ff;
+  color: #3273ac;
+}
+
+.principal-app-shell .principal-election-flow .principal-empty-state strong {
+  color: var(--election-navy);
+  font-size: 13px;
+}
+
+.principal-app-shell .principal-election-flow .principal-empty-state p {
+  margin: 4px 0 0;
+  color: var(--election-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* Draft management */
+.principal-app-shell .principal-election-flow .principal-draft-list,
+.principal-app-shell .principal-election-flow .principal-representative-grid,
+.principal-app-shell .principal-election-flow .principal-results-list {
+  max-height: none !important;
+  overflow: visible !important;
+  padding-right: 0 !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-list {
+  gap: 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-row {
+  align-items: center;
+  gap: 20px;
+  padding: 15px 16px;
+  border-color: #dbe5ef;
+  border-radius: 11px;
+  background: #fff;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-row:hover {
+  border-color: #a8c6e3;
+  box-shadow: 0 7px 16px rgba(27, 75, 119, 0.07);
+  transform: translateY(-1px);
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-row__identity {
+  flex: 1;
+  min-width: 0;
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-row h3 {
+  margin: 0;
+  color: var(--election-navy);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-row p {
+  margin: 3px 0 0;
+  color: #718297;
+  font-size: 11px;
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-row__meta span {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  overflow: visible !important;
+  margin: 0 !important;
+  color: #65798d !important;
+  font-size: 10px !important;
+  font-weight: 650;
+  text-overflow: clip !important;
+  white-space: normal !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-draft-row__meta svg {
+  width: 13px;
+  height: 13px;
+  color: #4e80ae;
+}
+
+.principal-app-shell .principal-election-flow .principal-row-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 37px;
+  padding: 8px 11px;
+  border-color: #c8daeb;
+  border-radius: 8px;
+  color: #245a87;
+}
+
+.principal-app-shell .principal-election-flow .principal-row-actions button:hover {
+  border-color: #84add3;
+  background: #eef6fd;
+}
+
+/* Selection workspace */
+.principal-app-shell .principal-election-flow .principal-selected-draft {
+  flex: 0 1 310px;
+  min-width: 230px;
+  padding: 10px 12px;
+  border-color: #bfd8f1;
+  border-radius: 10px;
+  background: #f1f7fe;
+}
+
+.principal-app-shell .principal-election-flow .principal-selected-draft span {
+  color: #477296;
+}
+
+.principal-app-shell .principal-election-flow .principal-selected-draft strong {
+  color: #173d63;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-toolbar {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+  padding: 10px 12px;
+  border: 1px solid #dce8f3;
+  border-radius: 10px;
+  background: #f8fbfe;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-toolbar__count,
+.principal-app-shell .principal-election-flow .principal-selection-toolbar__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-toolbar__count > svg {
+  width: 17px;
+  height: 17px;
+  color: #278252;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-toolbar__count strong {
+  color: #173d63;
+  font-size: 12px;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-toolbar__count span {
+  color: #718297;
+  font-size: 11px;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-toolbar__actions button:first-of-type {
+  margin-left: 0;
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-card {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 9px;
+  min-height: 83px;
+  padding: 11px;
+  border-color: #dce6f0;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(26, 53, 82, 0.02);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-card:hover {
+  border-color: #a4c4e2;
+  box-shadow: 0 5px 13px rgba(36, 87, 132, 0.08);
+  transform: translateY(-1px);
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-card.is-selected {
+  border-color: #4f8bc2;
+  background: #f3f8fd;
+  box-shadow: inset 0 0 0 1px rgba(59, 119, 178, 0.08);
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-card input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-indicator {
+  display: grid;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  border: 1.5px solid #b6c7d8;
+  border-radius: 50%;
+  color: transparent;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-indicator svg {
+  width: 15px;
+  height: 15px;
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-card.is-selected .principal-selection-indicator {
+  border-color: #25824f;
+  background: #25824f;
+  color: #fff;
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-symbol {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #cadff1;
+  border-radius: 50%;
+  background: #ebf5ff;
+  color: #1d609d;
+  font-size: 18px;
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-details strong {
+  color: var(--election-navy);
+  font-size: 12px;
+}
+
+.principal-app-shell .principal-election-flow .principal-representative-details small,
+.principal-app-shell .principal-election-flow .principal-representative-details em {
+  color: #708196;
+  font-size: 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-state {
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: #f1f4f7;
+  color: #75869a;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-state.is-selected {
+  background: #e9f6ee;
+  color: #207147;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-footer {
+  margin-top: 16px;
+  padding-top: 15px;
+}
+
+.principal-app-shell .principal-election-flow .principal-selection-footer p {
+  max-width: 500px;
+  color: #708196;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* Conduct election */
+.principal-app-shell .principal-election-flow .principal-election-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 0.55fr);
+  gap: 22px;
+  padding: 18px;
+  border: 1px solid #cddfec;
+  border-radius: 13px;
+  background: linear-gradient(118deg, #f8fbff 0%, #f2f8fd 100%);
+}
+
+.principal-app-shell .principal-election-flow .principal-election-overview__top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-overview__position {
+  color: #2a6598;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-overview h4 {
+  margin: 8px 0 0;
+  color: var(--election-navy);
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-overview__description {
+  margin: 5px 0 0;
+  color: #687b90;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-summary-metrics > div {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 5px;
+  align-items: center;
+  min-width: 132px;
+  padding: 8px 9px;
+  border: 1px solid #d8e6f2;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-summary-metrics svg {
+  grid-row: 1 / span 2;
+  width: 16px;
+  height: 16px;
+  color: #3a78b3;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-summary-metrics strong {
+  color: #193d61;
+  font-size: 13px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-summary-metrics span {
+  color: #708196;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-overview__controls {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 11px;
+  padding-left: 19px;
+  border-left: 1px solid #d5e4f0;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-control-note {
+  margin: 0;
+  color: #5f7388;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-control-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-control-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 780;
+  cursor: pointer;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-control-button.publish {
+  border-color: #b6cfeb;
+  background: #eaf4ff;
+  color: #1d5c94;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-control-button.start {
+  border-color: #b9dfc9;
+  background: #edf9f1;
+  color: #287a4b;
+}
+
+.principal-app-shell .principal-election-flow .principal-election-control-button.close {
+  border-color: #ebd2a1;
+  background: #fff8e8;
+  color: #8a6118;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace {
+  display: grid !important;
+  grid-template-columns: minmax(290px, 0.83fr) minmax(0, 1.35fr) !important;
+  gap: 16px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-form-panel,
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-list-panel {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #dce6ef;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-panel-heading,
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-list-heading {
+  align-items: flex-start;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e9eef3;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-panel-heading > span {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 8px;
+  background: #e9f4ff;
+  color: #29689f;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace h3 {
+  color: var(--election-navy);
+  font-size: 14px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-panel-heading p,
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-list-heading p {
+  color: #708196;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-card-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-card {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid #dce6ef;
+  border-radius: 10px;
+  background: #fbfdff;
+  box-shadow: none;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-card:hover {
+  border-color: #a6c5e1;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-symbol {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #c9dff2;
+  border-radius: 50%;
+  background: #eaf4ff;
+  color: #2669a5;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-card h4 {
+  color: var(--election-navy);
+  font-size: 12px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-usn,
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-manifesto {
+  color: #718297;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-status {
+  border-radius: 999px;
+  font-size: 9px;
+  letter-spacing: 0.03em;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-status.pending {
+  background: #fff6e7;
+  color: #95691b;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-status.approved {
+  background: #eaf7ee;
+  color: #227447;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-status.rejected {
+  background: #fff0ef;
+  color: #a33e36;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-form {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #e8eef4;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-label {
+  color: #344a61;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-label select,
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-label textarea {
+  border-color: #cdd9e6;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 39px;
+  border-radius: 8px;
+  background: #173d63;
+  font-size: 12px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-submit svg {
+  width: 15px;
+  height: 15px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-counts span,
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-counts strong {
+  border-radius: 999px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-actions button {
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 760;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-actions .approve {
+  border-color: #b7ddc8;
+  background: #edfaf1;
+  color: #217647;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-actions .reject {
+  border-color: #eccbc5;
+  background: #fff5f3;
+  color: #a4483f;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-empty {
+  min-height: 132px;
+  border: 1px dashed #cbdae8;
+  border-radius: 10px;
+  background: #fbfdff;
+}
+
+.principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-empty > svg {
+  width: 26px;
+  height: 26px;
+  color: #4e82b0;
+}
+
+/* Results */
+.principal-app-shell .principal-election-flow .principal-result-card {
+  padding: 18px;
+  border-color: #d9e4ee;
+  border-radius: 13px;
+  background: #fff;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-card > header {
+  align-items: center;
+  padding-bottom: 15px;
+  border-bottom: 1px solid #e8eef4;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-card__identity h3 {
+  color: var(--election-navy);
+  font-size: 16px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-card__identity p {
+  color: #708196;
+  font-size: 11px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-load-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 35px;
+  padding: 7px 10px;
+  border: 1px solid #c6daed;
+  border-radius: 8px;
+  background: #f0f7fe;
+  color: #245b8a;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 760;
+  cursor: pointer;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-metrics {
+  display: grid;
+  grid-template-columns: 1.3fr repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-metrics > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 7px;
+  padding: 9px;
+  border: 1px solid #e0e9f2;
+  border-radius: 9px;
+  background: #f9fbfd;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-metrics svg {
+  grid-row: 1 / span 2;
+  width: 16px;
+  height: 16px;
+  color: #3d7db9;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-metrics span {
+  color: #74869a;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-metrics strong {
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+  color: #193c60;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-summary {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid #d4e5f4;
+  border-radius: 11px;
+  background: linear-gradient(110deg, #edf7ff, #f8fbff);
+}
+
+.principal-app-shell .principal-election-flow .principal-result-summary.is-tie {
+  border-color: #ebdbb7;
+  background: linear-gradient(110deg, #fff9eb, #fffdf8);
+}
+
+.principal-app-shell .principal-election-flow .principal-result-winner-symbol {
+  display: grid;
+  width: 45px;
+  height: 45px;
+  place-items: center;
+  border: 1px solid #bad7ef;
+  border-radius: 50%;
+  background: #fff;
+  color: #2d72ad;
+  font-size: 22px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-winner-symbol svg {
+  width: 23px;
+  height: 23px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-summary span {
+  color: #517594;
+  font-size: 9px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-summary strong {
+  overflow: visible;
+  color: #123b61;
+  font-size: 15px;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-summary p {
+  margin: 3px 0 0;
+  color: #668096;
+  font-size: 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-summary__totals {
+  padding-left: 14px;
+  border-left: 1px solid #cae0f2;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-summary__totals small {
+  display: block;
+  margin-top: 3px;
+  color: #668096;
+  font-size: 9px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-table {
+  border-color: #dce6ef;
+  border-radius: 9px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-row {
+  grid-template-columns: minmax(180px, 2.1fr) minmax(130px, 1.4fr) repeat(3, minmax(66px, 0.65fr));
+  gap: 10px;
+  padding: 10px 12px;
+  color: #50677d;
+  font-size: 11px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-row--head {
+  background: #f4f8fb;
+  color: #607991;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-row span:first-child strong {
+  color: #1b3f63;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-candidate-symbol {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-candidate-symbol i {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border-radius: 50%;
+  background: #edf5fc;
+  color: #2c70aa;
+  font-size: 14px;
+  font-style: normal;
+}
+
+.principal-app-shell .principal-election-flow .principal-winner-state {
+  width: fit-content;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: #eaf7ee;
+  color: #1c7043;
+  font-size: 10px;
+}
+
+.principal-app-shell .principal-election-flow .principal-result-awaiting {
+  margin: 13px 0 0;
+  color: #6d8195;
+  font-size: 11px;
+}
+
+.principal-app-shell .principal-election-flow .principal-status-badge {
+  width: fit-content;
+  margin: 0 0 7px;
+  padding: 4px 7px;
+  font-size: 9px;
+}
+
+.principal-app-shell .principal-election-flow .principal-status-badge.is-published,
+.principal-app-shell .principal-election-flow .principal-status-badge.is-open {
+  border-color: #c4dcf2;
+  background: #ecf6ff;
+  color: #1f639c;
+}
+
+.principal-app-shell .principal-election-flow .principal-status-badge.is-closed {
+  border-color: #c2dfce;
+  background: #edf8f1;
+  color: #207046;
+}
+
+.principal-app-shell .principal-election-flow :is(button, input, select, textarea):focus-visible {
+  outline: 3px solid rgba(48, 121, 185, 0.32);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1080px) {
+  .principal-app-shell .principal-election-flow .principal-representative-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .principal-app-shell .principal-election-flow .principal-conduct-workspace {
+    grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1.15fr) !important;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 820px) {
+  .principal-app-shell .principal-election-flow .principal-workflow-banner {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .principal-app-shell .principal-election-flow .principal-workflow-banner__aside {
+    grid-column: 1 / -1;
+    justify-items: start;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-workflow-banner__stats {
+    width: 100%;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-workflow-banner__stats > div {
+    flex: 1;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-overview,
+  .principal-app-shell .principal-election-flow .principal-conduct-workspace {
+    grid-template-columns: 1fr !important;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-overview__controls {
+    padding-top: 15px;
+    padding-left: 0;
+    border-top: 1px solid #d5e4f0;
+    border-left: 0;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .principal-app-shell .principal-election-flow {
+    gap: 13px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-workflow-banner {
+    min-height: 0;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 13px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-workflow-banner__icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-workflow-banner h2 {
+    font-size: 18px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-workflow-banner p {
+    font-size: 11px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-panel,
+  .principal-app-shell .principal-election-flow .principal-draft-list-panel,
+  .principal-app-shell .principal-election-flow .principal-selection-panel,
+  .principal-app-shell .principal-election-flow .principal-results-panel {
+    padding: 16px !important;
+    border-radius: 12px !important;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-panel-heading,
+  .principal-app-shell .principal-election-flow .principal-selection-footer,
+  .principal-app-shell .principal-election-flow .principal-result-card > header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-selected-draft {
+    min-width: 0;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-fields,
+  .principal-app-shell .principal-election-flow .principal-representative-grid,
+  .principal-app-shell .principal-election-flow .principal-result-metrics {
+    grid-template-columns: 1fr !important;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-departments {
+    padding: 13px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-departments-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-selection-actions {
+    gap: 6px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-panel .principal-branch-picker {
+    grid-template-columns: 1fr !important;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-form-footer {
+    align-items: stretch !important;
+    flex-direction: column;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-form-footer .principal-primary-button,
+  .principal-app-shell .principal-election-flow .principal-selection-footer > div,
+  .principal-app-shell .principal-election-flow .principal-selection-footer button {
+    width: 100%;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-selection-footer > div {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-draft-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-draft-row .principal-row-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-selection-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-selection-toolbar__actions button {
+    flex: 1;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-representative-card {
+    min-height: 76px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-overview {
+    padding: 14px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-conduct-summary-metrics {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-conduct-summary-metrics > div {
+    min-width: 0;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-election-control-actions,
+  .principal-app-shell .principal-election-flow .principal-election-control-button {
+    width: 100%;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-form-panel,
+  .principal-app-shell .principal-election-flow .principal-conduct-workspace .hod-candidate-list-panel {
+    padding: 13px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-card {
+    padding: 14px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-load-button {
+    justify-content: center;
+    width: 100%;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-summary {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-summary__totals {
+    grid-column: 1 / -1;
+    padding-top: 9px;
+    padding-left: 0;
+    border-top: 1px solid #cae0f2;
+    border-left: 0;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 7px 10px;
+    padding: 11px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-row--head {
+    display: none;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-row span:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:not(:first-child) {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:nth-child(2)::before,
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:nth-child(3)::before,
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:nth-child(4)::before,
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:nth-child(5)::before {
+    color: #718297;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:nth-child(2)::before { content: "Symbol"; }
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:nth-child(3)::before { content: "Votes"; }
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:nth-child(4)::before { content: "Share"; }
+  .principal-app-shell .principal-election-flow .principal-result-row:not(.principal-result-row--head) > span:nth-child(5)::before { content: "Result"; }
+}
+
+.principal-app-shell.theme-dark .principal-election-flow .principal-election-panel,
+.principal-app-shell.theme-dark .principal-election-flow .principal-draft-list-panel,
+.principal-app-shell.theme-dark .principal-election-flow .principal-selection-panel,
+.principal-app-shell.theme-dark .principal-election-flow .principal-results-panel,
+.principal-app-shell.theme-dark .principal-election-flow .principal-draft-row,
+.principal-app-shell.theme-dark .principal-election-flow .principal-representative-card,
+.principal-app-shell.theme-dark .principal-election-flow .principal-result-card,
+.principal-app-shell.theme-dark .principal-election-flow .principal-conduct-workspace .hod-candidate-form-panel,
+.principal-app-shell.theme-dark .principal-election-flow .principal-conduct-workspace .hod-candidate-list-panel {
+  border-color: #344965 !important;
+  background: #17263b !important;
+}
+
+.principal-app-shell.theme-dark .principal-election-flow .principal-election-panel-heading h2,
+.principal-app-shell.theme-dark .principal-election-flow .principal-draft-row h3,
+.principal-app-shell.theme-dark .principal-election-flow .principal-representative-details strong,
+.principal-app-shell.theme-dark .principal-election-flow .principal-result-card__identity h3,
+.principal-app-shell.theme-dark .principal-election-flow .principal-conduct-workspace h3,
+.principal-app-shell.theme-dark .principal-election-flow .principal-conduct-workspace .hod-candidate-card h4 {
+  color: #f0f5fb !important;
+}
+
+.principal-app-shell.theme-dark .principal-election-flow .principal-election-departments,
+.principal-app-shell.theme-dark .principal-election-flow .principal-selection-toolbar,
+.principal-app-shell.theme-dark .principal-election-flow .principal-election-overview,
+.principal-app-shell.theme-dark .principal-election-flow .principal-conduct-workspace .hod-candidate-card,
+.principal-app-shell.theme-dark .principal-election-flow .principal-result-metrics > div,
+.principal-app-shell.theme-dark .principal-election-flow .principal-result-row--head {
+  border-color: #344d6a;
+  background: #1c3049;
+}
+
 @media (max-width: 420px) {
   .principal-stat-grid {
     grid-template-columns: 1fr 1fr;

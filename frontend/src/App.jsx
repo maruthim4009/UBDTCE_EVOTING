@@ -1,5 +1,19 @@
 
 import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  CalendarDays,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock3,
+  FileText,
+  RefreshCw,
+  ShieldCheck,
+  Trophy,
+  UserRoundCheck,
+  UsersRound,
+  Vote,
+} from "lucide-react";
 import HODDashboard from "./HODDashboard";
 import StudentDashboard from "./StudentDashboard";
 import PasswordField from "./PasswordField";
@@ -81,6 +95,55 @@ function principalElectionStatus(election) {
   return { label: "Draft", tone: "draft" };
 }
 
+function formatElectionDuration(value) {
+  const minutes = Number(value || 0);
+  if (!minutes) return "Not configured";
+  if (minutes < 60) return `${minutes} minutes`;
+  if (minutes % 60 === 0) return `${minutes / 60} hour${minutes === 60 ? "" : "s"}`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function formatElectionDate(value) {
+  if (!value) return "Date not recorded";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date not recorded";
+  return date.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function PrincipalWorkflowBanner({ icon: Icon = Vote, eyebrow, title, description, step, stats = [] }) {
+  return (
+    <section className="principal-workflow-banner">
+      <div className="principal-workflow-banner__icon" aria-hidden="true">
+        <Icon strokeWidth={1.8} />
+      </div>
+      <div className="principal-workflow-banner__copy">
+        <span>{eyebrow}</span>
+        <h2>{title}</h2>
+        <p>{description}</p>
+      </div>
+      <div className="principal-workflow-banner__aside">
+        {step && <span className="principal-workflow-step">{step}</span>}
+        {stats.length > 0 && (
+          <div className="principal-workflow-banner__stats">
+            {stats.map((stat) => (
+              <div key={stat.label}>
+                <strong>{stat.value}</strong>
+                <span>{stat.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState(() => {
@@ -149,6 +212,7 @@ const [emailResendIn, setEmailResendIn] = useState(0);
     }
   });
   const [electionTitle, setElectionTitle] = useState("");
+  const [electionDescription, setElectionDescription] = useState("");
   const [collegeElectionType, setCollegeElectionType] = useState("PRESIDENT");
   const [collegePositionName, setCollegePositionName] = useState("");
   const [electionDuration, setElectionDuration] = useState("30");
@@ -1309,6 +1373,7 @@ useEffect(() => {
     try {
       const requestBody = {
         title: electionTitle.trim(),
+        description: electionDescription.trim(),
         election_type: collegeElectionType,
         branch_ids: selectedElectionBranches,
         duration_minutes: Number(electionDuration),
@@ -1336,6 +1401,7 @@ useEffect(() => {
       setSelectedPrincipalElectionId(createdElectionId);
       setLastCreatedDraftId(createdElectionId);
       setElectionTitle("");
+      setElectionDescription("");
       setCollegeElectionType("PRESIDENT");
       setCollegePositionName("");
       setPresidentAdmissionYear("");
@@ -2939,19 +3005,30 @@ const registeredBranchCount = dashboardBranches.length;
               )}
 
               {["elections", "ballot-conduct"].includes(principalSection) && (
-                <div className="principal-election-page">
+                <div className="principal-election-page principal-election-flow">
                   {principalSection === "elections" && (
                     <>
+                  <PrincipalWorkflowBanner
+                    icon={FileText}
+                    eyebrow="College election workflow"
+                    title="Create and manage election drafts"
+                    description="Set the election details, identify participating departments, and move each draft through the official approval workflow."
+                    step="01 / 04"
+                    stats={[
+                      { label: "Drafts", value: principalElections.filter((election) => election.status === "DRAFT").length },
+                      { label: "Active departments", value: activeElectionBranches.length },
+                    ]}
+                  />
                   <section className="principal-panel principal-election-panel">
                     <div className="principal-election-panel-heading">
                       <span className="principal-section-kicker">ELECTION DRAFT</span>
-                      <h2>Create election draft</h2>
-                      <p>Create a draft with the required election details.</p>
+                      <h2>Election details</h2>
+                      <p>Start with the information that will appear in the official election record.</p>
                     </div>
 
                     <form className="principal-election-form" onSubmit={handleCreateElection}>
                       <div className="principal-election-fields">
-                        <div className="principal-election-field principal-election-title-field">
+                        <div className="principal-election-field principal-election-field--wide">
                           <label htmlFor="principalElectionTitle">Election title</label>
                           <input
                             id="principalElectionTitle"
@@ -2962,8 +3039,19 @@ const registeredBranchCount = dashboardBranches.length;
                             required
                           />
                         </div>
+                        <div className="principal-election-field principal-election-field--wide">
+                          <label htmlFor="principalElectionDescription">Election description <span>Optional</span></label>
+                          <textarea
+                            id="principalElectionDescription"
+                            value={electionDescription}
+                            onChange={(event) => setElectionDescription(event.target.value)}
+                            placeholder="Briefly describe the purpose or scope of this election."
+                            maxLength={5000}
+                            rows="3"
+                          />
+                        </div>
                         <div className="principal-election-field">
-                          <label htmlFor="collegeElectionType">Representative position</label>
+                          <label htmlFor="collegeElectionType">Election position</label>
                           <select
                             id="collegeElectionType"
                             value={collegeElectionType}
@@ -2987,8 +3075,8 @@ const registeredBranchCount = dashboardBranches.length;
                             />
                           </div>
                         )}
-                        <div className="principal-election-field principal-election-duration-field">
-                          <label htmlFor="principalElectionDuration">Voting duration</label>
+                        <div className="principal-election-field">
+                          <label htmlFor="principalElectionDuration">Voting window</label>
                           <select
                             id="principalElectionDuration"
                             value={electionDuration}
@@ -3001,6 +3089,13 @@ const registeredBranchCount = dashboardBranches.length;
                             <option value="360">6 hours</option>
                             <option value="1440">24 hours</option>
                           </select>
+                          <small className="principal-field-hint"><Clock3 aria-hidden="true" /> Starts when voting is opened by the Principal.</small>
+                        </div>
+                        <div className="principal-election-field principal-election-field--wide principal-election-field--cohort-heading">
+                          <div>
+                            <strong>Representative source cohort</strong>
+                            <span>Optional — set all three filters to limit the eligible CR/FR winners.</span>
+                          </div>
                         </div>
                         <div className="principal-election-field">
                           <label htmlFor="presidentAdmissionYear">Representative admission year (optional)</label>
@@ -3110,21 +3205,21 @@ const registeredBranchCount = dashboardBranches.length;
                               className="principal-secondary-button"
                               onClick={() => void openRepresentativeSelection(lastCreatedDraftId)}
                             >
-                              Select Students →
+                              Select representatives <ArrowRight aria-hidden="true" />
                             </button>
                           )}
                         </div>
                       )}
 
                       <div className="principal-election-form-footer">
-                        <p>Draft status · <strong>{Number(electionDuration) < 60 ? `${electionDuration} minutes` : Number(electionDuration) === 1440 ? "24 hours" : Number(electionDuration) % 60 === 0 ? `${Number(electionDuration) / 60} hours` : `${electionDuration} minutes`}</strong> · {selectedElectionBranches.length} department(s)</p>
+                        <p>Draft status · <strong>{formatElectionDuration(electionDuration)}</strong> voting window · {selectedElectionBranches.length} department(s)</p>
                         <button
                           type="submit"
                           className="principal-primary-button"
                           disabled={electionLoading || !activeElectionBranches.length || !selectedElectionBranches.length}
                         >
-                          {electionLoading ? "Creating draft…" : "Create draft"}
-                          <span aria-hidden="true">→</span>
+                          {electionLoading ? "Creating draft…" : "Create election draft"}
+                          <ArrowRight aria-hidden="true" />
                         </button>
                       </div>
                     </form>
@@ -3134,24 +3229,33 @@ const registeredBranchCount = dashboardBranches.length;
                     <div className="principal-election-panel-heading">
                       <div>
                         <span className="principal-section-kicker">SAVED DRAFTS</span>
-                        <h2>Continue a draft</h2>
+                        <h2>Continue an election workflow</h2>
+                        <p>Resume representative selection or review the current preparation status.</p>
                       </div>
                     </div>
                     {principalElectionsLoading ? <p className="principal-selection-empty">Loading drafts…</p> : principalElections.filter((election) => election.status === "DRAFT").length === 0 ? (
-                      <p className="principal-selection-empty">No draft elections saved.</p>
+                      <div className="principal-empty-state">
+                        <ClipboardCheck aria-hidden="true" />
+                        <div><strong>No saved drafts</strong><p>Create an election draft above to begin the official workflow.</p></div>
+                      </div>
                     ) : (
                       <div className="principal-draft-list">
                         {principalElections.filter((election) => election.status === "DRAFT").map((election) => (
                           <article className="principal-draft-row" key={election.id}>
-                            <div>
+                            <div className="principal-draft-row__identity">
                               <span className={`principal-status-badge is-${principalElectionStatus(election).tone}`}>
                                 {principalElectionStatus(election).label}
                               </span>
-                              <strong>{election.position_label || election.title}</strong>
-                              <span>{election.title} · {election.eligible_voters} eligible voters · {election.approved_candidate_count} approved candidate(s)</span>
+                              <h3>{election.position_label || election.title}</h3>
+                              <p>{election.title}</p>
+                              <div className="principal-draft-row__meta">
+                                <span><UsersRound aria-hidden="true" /> {election.selected_representative_count || 0} representatives</span>
+                                <span><UserRoundCheck aria-hidden="true" /> {election.approved_candidate_count || 0} approved</span>
+                                <span><Clock3 aria-hidden="true" /> {formatElectionDuration(election.duration_minutes)}</span>
+                              </div>
                             </div>
                             <div className="principal-row-actions">
-                              <button type="button" onClick={() => void openRepresentativeSelection(election.id)}>Select Students</button>
+                              <button type="button" onClick={() => void openRepresentativeSelection(election.id)}>Continue workflow <ArrowRight aria-hidden="true" /></button>
                             </div>
                           </article>
                         ))}
@@ -3162,12 +3266,24 @@ const registeredBranchCount = dashboardBranches.length;
                   )}
 
                   {principalSection === "ballot-conduct" && (
+                  <>
+                  <PrincipalWorkflowBanner
+                    icon={ClipboardCheck}
+                    eyebrow="College election workflow"
+                    title="Prepare and conduct voting"
+                    description="Register eligible representatives as candidates, complete the review queue, then publish and control the official ballot."
+                    step="03 / 04"
+                    stats={[
+                      { label: "Selected representatives", value: activeWorkflowElection?.selected_representative_count || 0 },
+                      { label: "Approved candidates", value: activeWorkflowElection?.approved_candidate_count || 0 },
+                    ]}
+                  />
                   <section className="principal-panel principal-election-management-panel">
                     <div className="principal-election-panel-heading">
                       <div>
                         <span className="principal-section-kicker">VOTING MANAGEMENT</span>
-                        <h2>Prepare and conduct voting</h2>
-                        <p>Assign saved representatives, review the ballot, then publish and control voting.</p>
+                        <h2>Ballot management</h2>
+                        <p>Assign candidates from the saved representative list, complete the review, then control the election lifecycle.</p>
                       </div>
                       <div className="principal-selected-draft" aria-label="Selected election">
                         <span>Selected election</span>
@@ -3221,63 +3337,63 @@ const registeredBranchCount = dashboardBranches.length;
                         ? "Close this active election and prevent further votes."
                         : "Voting can be closed only while it is active.";
                       return <>
-                        <article className="hod-election-card">
+                        <article className="principal-election-overview">
                           <div>
-                            <div className="hod-election-card-top">
-                              <span className="hod-election-type">{selectedElection.position_label || selectedElection.election_type}</span>
-                              <span className={`hod-election-status ${["ready", "published"].includes(status.tone) ? "scheduled" : status.tone}`}>{status.label}</span>
+                            <div className="principal-election-overview__top">
+                              <span className="principal-election-overview__position">{selectedElection.position_label || selectedElection.election_type}</span>
+                              <span className={`principal-status-badge is-${status.tone}`}>{status.label}</span>
                             </div>
                             <h4>{selectedElection.title}</h4>
-                            {selectedElection.description && <p className="hod-election-description">{selectedElection.description}</p>}
-                            <div className="hod-election-metrics">
-                              <div><strong>{selectedElection.eligible_voters}</strong><span>eligible voters</span></div>
-                              <div><strong>{approvedCandidateCount}</strong><span>approved candidates</span></div>
-                              <div><strong>{selectedElection.selected_representative_count}</strong><span>selected students</span></div>
+                            {selectedElection.description && <p className="principal-election-overview__description">{selectedElection.description}</p>}
+                            <div className="principal-conduct-summary-metrics">
+                              <div><UsersRound aria-hidden="true" /><strong>{selectedElection.eligible_voters}</strong><span>eligible representatives</span></div>
+                              <div><UserRoundCheck aria-hidden="true" /><strong>{approvedCandidateCount}</strong><span>approved candidates</span></div>
+                              <div><CalendarDays aria-hidden="true" /><strong>{formatElectionDuration(selectedElection.duration_minutes)}</strong><span>voting window</span></div>
                             </div>
                           </div>
-                          <div>
-                            <p className="hod-election-annual-notice" role="status">
+                          <div className="principal-election-overview__controls">
+                            <p className="principal-election-control-note" role="status">
                               {selectedElection.status === "DRAFT" ? publishReason : selectedElection.status === "SCHEDULED" ? startReason : closeReason}
                             </p>
-                            <div className="hod-election-actions">
+                            <div className="principal-election-control-actions">
                               <button
                                 type="button"
-                                className="edit"
+                                className="principal-election-control-button publish"
                                 disabled={actionBusy || selectedElection.status !== "DRAFT" || approvedCandidateCount < 1}
                                 title={publishReason}
                                 onClick={() => void changePrincipalElectionStatus(selectedElection.id, "publish")}
                               >
-                                {principalElectionAction === "publish" ? "Publishing…" : "Publish Election"}
+                                <ShieldCheck aria-hidden="true" /> {principalElectionAction === "publish" ? "Publishing…" : "Publish election"}
                               </button>
                               <button
                                 type="button"
-                                className="start"
+                                className="principal-election-control-button start"
                                 disabled={actionBusy || selectedElection.status !== "SCHEDULED"}
                                 title={startReason}
                                 onClick={() => void changePrincipalElectionStatus(selectedElection.id, "start")}
                               >
-                                {principalElectionAction === "start" ? "Starting…" : "Start Voting"}
+                                <Vote aria-hidden="true" /> {principalElectionAction === "start" ? "Starting…" : "Start voting"}
                               </button>
                               <button
                                 type="button"
-                                className="close"
+                                className="principal-election-control-button close"
                                 disabled={actionBusy || selectedElection.status !== "OPEN"}
                                 title={closeReason}
                                 onClick={() => void changePrincipalElectionStatus(selectedElection.id, "close")}
                               >
-                                {principalElectionAction === "close" ? "Closing…" : "Close Voting"}
+                                <CheckCircle2 aria-hidden="true" /> {principalElectionAction === "close" ? "Closing…" : "Close voting"}
                               </button>
                             </div>
                           </div>
                         </article>
-                        <div className="hod-candidate-workspace">
-                          <aside className="hod-candidate-form-panel">
+                        <div className="hod-candidate-workspace principal-conduct-workspace">
+                          <aside className="hod-candidate-form-panel principal-conduct-side-panel">
                             <div className="hod-candidate-panel-heading">
                               <span>01</span>
-                              <div><h3>Selected students</h3><p>Saved for this draft. Their original HOD symbols are retained.</p></div>
+                              <div><h3>Eligible representatives</h3><p>Saved winners eligible for this draft. Their original election symbols are retained.</p></div>
                             </div>
                             {savedRepresentatives.length === 0 ? (
-                              <div className="hod-candidate-empty"><span aria-hidden="true">◌</span><h4>No saved students</h4><p>Return to Student Selection before assigning a candidate.</p></div>
+                              <div className="hod-candidate-empty"><UserRoundCheck aria-hidden="true" /><h4>No saved representatives</h4><p>Return to Representative Selection before assigning a candidate.</p></div>
                             ) : (
                               <div className="hod-candidate-card-grid">
                                 {savedRepresentatives.map((representative) => {
@@ -3289,7 +3405,7 @@ const registeredBranchCount = dashboardBranches.length;
                                     </div>
                                     <h4>{representative.name}</h4>
                                     <p className="hod-candidate-usn">USN · {representative.usn}</p>
-                                    <p className="hod-candidate-manifesto">{representative.branch} · Original {representative.elected_position} · {representative.symbol?.label || "Recorded HOD symbol"}</p>
+                                    <p className="hod-candidate-manifesto">{representative.branch} · Elected {representative.elected_position} · {representative.symbol?.label || "Recorded symbol"}</p>
                                   </article>;
                                 })}
                               </div>
@@ -3297,7 +3413,7 @@ const registeredBranchCount = dashboardBranches.length;
                             {selectedElection.status === "DRAFT" && (
                               <form className="hod-candidate-form" onSubmit={handlePrincipalCandidateSubmit}>
                                 <label className="hod-candidate-label" htmlFor="principalCandidateSelection">
-                                  Assign to {selectedElection.position_label}
+                                  Register for {selectedElection.position_label}
                                   <select
                                     id="principalCandidateSelection"
                                     value={principalCandidateSelectionId}
@@ -3317,19 +3433,19 @@ const registeredBranchCount = dashboardBranches.length;
                                   Manifesto <span>Optional</span>
                                   <textarea id="principalCandidateManifesto" value={principalCandidateManifesto} onChange={(event) => setPrincipalCandidateManifesto(event.target.value)} maxLength={5000} rows="3" />
                                 </label>
-                                <button className="hod-candidate-submit" type="submit" disabled={!principalCandidateSelectionId}>
-                                  Assign candidate <span aria-hidden="true">→</span>
+                                  <button className="hod-candidate-submit" type="submit" disabled={!principalCandidateSelectionId}>
+                                  Register candidate <ArrowRight aria-hidden="true" />
                                 </button>
                               </form>
                             )}
                           </aside>
-                          <section className="hod-candidate-list-panel" aria-live="polite">
+                          <section className="hod-candidate-list-panel principal-conduct-review-panel" aria-live="polite">
                             <div className="hod-candidate-list-heading">
-                              <div><span className="hod-candidate-eyebrow">02 · CANDIDATE REVIEW</span><h3>{selectedElection.position_label}</h3><p>Candidates are grouped under this configured college position.</p></div>
+                              <div><span className="hod-candidate-eyebrow">02 · CANDIDATE REVIEW</span><h3>{selectedElection.position_label}</h3><p>Review and approve candidates before publishing the ballot.</p></div>
                               <div className="hod-candidate-counts"><span>{principalCandidates.length} assigned</span><strong>{approvedCandidateCount} approved</strong></div>
                             </div>
                             {principalCandidates.length === 0 ? (
-                              <div className="hod-candidate-empty"><span aria-hidden="true">♧</span><h4>No candidates assigned</h4><p>Assign a saved student to {selectedElection.position_label}.</p></div>
+                              <div className="hod-candidate-empty"><ClipboardCheck aria-hidden="true" /><h4>No candidates registered</h4><p>Register an eligible representative for {selectedElection.position_label}.</p></div>
                             ) : (
                               <div className="hod-candidate-card-grid">
                                 {principalCandidates.map((candidate) => {
@@ -3341,7 +3457,7 @@ const registeredBranchCount = dashboardBranches.length;
                                     </div>
                                     <h4>{candidate.name}</h4>
                                     <p className="hod-candidate-usn">USN · {candidate.usn}</p>
-                                    <p className="hod-candidate-manifesto">{candidate.branch} · Original {candidate.elected_position || "CR/FR position"} · {candidate.symbol?.label || "Recorded HOD symbol"}</p>
+                                    <p className="hod-candidate-manifesto">{candidate.branch} · Elected {candidate.elected_position || "CR/FR position"} · {candidate.symbol?.label || "Recorded symbol"}</p>
                                     {candidate.manifesto && <p className="hod-candidate-manifesto">{candidate.manifesto}</p>}
                                     {selectedElection.status === "DRAFT" && (
                                       <div className="hod-candidate-actions">
@@ -3359,18 +3475,30 @@ const registeredBranchCount = dashboardBranches.length;
                       </>;
                     })()}
                   </section>
+                  </>
                   )}
                 </div>
               )}
 
               {principalSection === "student-selection" && (
-                <div className="principal-election-page">
+                <div className="principal-election-page principal-election-flow">
+                  <PrincipalWorkflowBanner
+                    icon={UsersRound}
+                    eyebrow="College election workflow"
+                    title="Select official representatives"
+                    description="Build the official voting group from verified CR and FR winners while preserving their original election identity."
+                    step="02 / 04"
+                    stats={[
+                      { label: "Selected", value: selectedRepresentativeCandidateIds.length },
+                      { label: "Available winners", value: principalRepresentatives.length },
+                    ]}
+                  />
                   <section className="principal-panel principal-selection-panel">
                     <div className="principal-election-panel-heading">
                       <div>
                         <span className="principal-section-kicker">STUDENT SELECTION</span>
-                        <h2>Select official representatives</h2>
-                        <p>Only declared winners of closed CR and FR elections in this draft’s participating branches are shown.</p>
+                        <h2>Official CR / FR winners</h2>
+                        <p>Only verified winners from closed CR and FR elections in the participating departments are available.</p>
                       </div>
                       <div className="principal-selected-draft" aria-label="Selected draft">
                         <span>Selected draft</span>
@@ -3395,26 +3523,27 @@ const registeredBranchCount = dashboardBranches.length;
                     ) : !representativesElectionId ? (
                       <div className="principal-selection-empty">Choose a draft to review its official CR and FR winners.</div>
                     ) : representativesLoading ? <p>Loading official CR/FR winners…</p> : principalRepresentatives.length === 0 ? (
-                      <div className="principal-selection-empty">No official CR or FR winners match this draft’s participating branches yet.</div>
+                      <div className="principal-empty-state"><UserRoundCheck aria-hidden="true" /><div><strong>No eligible representatives yet</strong><p>No official CR or FR winners match this draft’s participating departments.</p></div></div>
                     ) : (
                       <>
                         <div className="principal-selection-toolbar">
-                          <strong>{selectedRepresentativeCandidateIds.length} selected</strong>
-                          <span>{principalRepresentatives.length} official winner(s) available</span>
-                          <button
-                            type="button"
-                            disabled={representativesSaving || representativesContinuing}
-                            onClick={() => setSelectedRepresentativeCandidateIds(principalRepresentatives.map((item) => item.source_candidate_id))}
-                          >
-                            Select all
-                          </button>
-                          <button
-                            type="button"
-                            disabled={representativesSaving || representativesContinuing}
-                            onClick={() => setSelectedRepresentativeCandidateIds([])}
-                          >
-                            Clear selection
-                          </button>
+                          <div className="principal-selection-toolbar__count"><CheckCircle2 aria-hidden="true" /><strong>{selectedRepresentativeCandidateIds.length} selected</strong><span>of {principalRepresentatives.length} official winner(s)</span></div>
+                          <div className="principal-selection-toolbar__actions">
+                            <button
+                              type="button"
+                              disabled={representativesSaving || representativesContinuing}
+                              onClick={() => setSelectedRepresentativeCandidateIds(principalRepresentatives.map((item) => item.source_candidate_id))}
+                            >
+                              Select all
+                            </button>
+                            <button
+                              type="button"
+                              disabled={representativesSaving || representativesContinuing}
+                              onClick={() => setSelectedRepresentativeCandidateIds([])}
+                            >
+                              Clear selection
+                            </button>
+                          </div>
                         </div>
                         <div className="principal-representative-grid">
                           {principalRepresentatives.map((representative) => {
@@ -3430,13 +3559,14 @@ const registeredBranchCount = dashboardBranches.length;
                                     : current.filter((id) => id !== representative.source_candidate_id)
                                 ))}
                               />
+                              <span className="principal-selection-indicator" aria-hidden="true"><CheckCircle2 /></span>
                               <span className="principal-representative-symbol" title={representative.symbol?.label || "Election symbol"}>{representative.symbol?.glyph || "◌"}</span>
                               <span className="principal-representative-details">
                                 <strong>{representative.name}</strong>
                                 <small>{representative.usn} · {representative.branch}</small>
                                 <em>{representative.elected_position} · {representative.symbol?.label || "Recorded symbol"}</em>
                               </span>
-                              <span className={`principal-selection-state ${selected ? "is-selected" : ""}`}>{selected ? "Selected" : "Unselected"}</span>
+                              <span className={`principal-selection-state ${selected ? "is-selected" : ""}`}>{selected ? "Selected" : "Select"}</span>
                             </label>;
                           })}
                         </div>
@@ -3449,9 +3579,9 @@ const registeredBranchCount = dashboardBranches.length;
                               disabled={representativesSaving || representativesContinuing}
                               onClick={() => void continueToPrincipalVoting()}
                             >
-                              {representativesContinuing ? "Continuing…" : "Continue to Conduct Election"}
+                              {representativesContinuing ? "Continuing…" : "Continue to conduct election"} <ArrowRight aria-hidden="true" />
                             </button>
-                            <button type="button" className="principal-primary-button" disabled={representativesSaving || representativesContinuing} onClick={() => void saveRepresentativeSelection()}>{representativesSaving ? "Saving…" : "Save selection"}</button>
+                            <button type="button" className="principal-primary-button" disabled={representativesSaving || representativesContinuing} onClick={() => void saveRepresentativeSelection()}><CheckCircle2 aria-hidden="true" /> {representativesSaving ? "Saving…" : "Save selection"}</button>
                           </div>
                         </div>
                       </>
@@ -3461,47 +3591,68 @@ const registeredBranchCount = dashboardBranches.length;
               )}
 
               {principalSection === "election-results" && (
-                <div className="principal-election-page">
+                <div className="principal-election-page principal-election-flow">
+                  <PrincipalWorkflowBanner
+                    icon={Trophy}
+                    eyebrow="College election workflow"
+                    title="Official election results"
+                    description="Review closed election records, aggregate participation, and the declared outcome without exposing voter identities."
+                    step="04 / 04"
+                    stats={[
+                      { label: "Closed elections", value: principalElections.filter((election) => election.status === "CLOSED").length },
+                      { label: "Results loaded", value: Object.keys(principalResults).length },
+                    ]}
+                  />
                   <section className="principal-panel principal-results-panel">
                     <div className="principal-election-panel-heading">
                       <div>
                         <span className="principal-section-kicker">OFFICIAL RESULTS</span>
-                        <h2>Official election results</h2>
+                        <h2>Closed election records</h2>
                         <p>Closed college-wide elections only. Results contain aggregate ballot totals and no voter identities.</p>
                       </div>
-                      <button type="button" className="principal-secondary-button" onClick={() => void loadPrincipalElections().then(loadAllPrincipalResults)}>Refresh</button>
+                      <button type="button" className="principal-secondary-button" onClick={() => void loadPrincipalElections().then(loadAllPrincipalResults)}><RefreshCw aria-hidden="true" /> Refresh results</button>
                     </div>
                     {principalElectionsLoading ? <p>Loading official results…</p> : principalElections.filter((election) => election.status === "CLOSED").length === 0 ? (
-                      <div className="principal-selection-empty">No college-wide elections have closed yet.</div>
+                      <div className="principal-empty-state"><Trophy aria-hidden="true" /><div><strong>No official results yet</strong><p>Results become available once a college-wide election is closed.</p></div></div>
                     ) : <div className="principal-results-list">
                       {principalElections.filter((election) => election.status === "CLOSED").map((election) => {
                         const result = principalResults[election.id];
+                        const participationCount = Number(result?.participation_count ?? election.participation_count ?? 0);
+                        const eligibleVoters = Number(result?.eligible_voters ?? election.eligible_voters ?? 0);
+                        const turnout = result?.turnout_percentage ?? (eligibleVoters ? ((participationCount * 100) / eligibleVoters).toFixed(1) : 0);
+                        const winner = result?.winners?.[0];
                         return <article className="principal-result-card" key={election.id}>
                           <header>
-                            <div>
+                            <div className="principal-result-card__identity">
                               <span className="principal-status-badge is-closed">Closed</span>
                               <h3>{election.position_label || election.title}</h3>
-                              <p>{election.title} · {election.participation_count}/{election.eligible_voters} participation records</p>
+                              <p>{election.title}</p>
                             </div>
-                            {!result && <button type="button" onClick={() => loadPrincipalResult(election.id)}>Load result</button>}
+                            {!result && <button type="button" className="principal-result-load-button" onClick={() => loadPrincipalResult(election.id)}><Trophy aria-hidden="true" /> View official result</button>}
                           </header>
+                          <div className="principal-result-metrics">
+                            <div><CalendarDays aria-hidden="true" /><span>Closed on</span><strong>{formatElectionDate(election.closes_at)}</strong></div>
+                            <div><UsersRound aria-hidden="true" /><span>Eligible representatives</span><strong>{eligibleVoters}</strong></div>
+                            <div><ClipboardCheck aria-hidden="true" /><span>Participation</span><strong>{participationCount}</strong></div>
+                            <div><Vote aria-hidden="true" /><span>Turnout</span><strong>{turnout}%</strong></div>
+                          </div>
                           {result ? <>
-                            <div className="principal-result-summary">
-                              <div><span>OFFICIAL OUTCOME</span><strong>{result.is_tie ? "Tie declared" : result.winners?.[0]?.name || "No declared winner"}</strong></div>
-                              <div><span>TURNOUT</span><strong>{result.turnout_percentage}%</strong></div>
-                              <div><span>BALLOTS</span><strong>{result.ballot_count}</strong></div>
+                            <div className={`principal-result-summary ${result.is_tie ? "is-tie" : ""}`}>
+                              <div className="principal-result-winner-symbol" aria-hidden="true">{winner?.symbol?.glyph || <Trophy />}</div>
+                              <div><span>{result.is_tie ? "OFFICIAL TIE" : "OFFICIAL WINNER"}</span><strong>{result.is_tie ? `${result.winners?.length || 0} candidates tied` : winner?.name || "No declared winner"}</strong><p>{result.is_tie ? "The highest valid vote count is shared." : winner ? `${winner.symbol?.glyph || "◌"} ${winner.symbol?.label || "Recorded election symbol"}` : "No candidate received a valid ballot."}</p></div>
+                              <div className="principal-result-summary__totals"><span>Valid ballots</span><strong>{result.ballot_count}</strong><small>{result.integrity_check ? "Participation verified" : "Ballot reconciliation pending"}</small></div>
                             </div>
                             <div className="principal-result-table" role="table" aria-label={`Results for ${election.title}`}>
                               <div className="principal-result-row principal-result-row--head" role="row"><span>Candidate</span><span>Symbol</span><span>Votes</span><span>Share</span><span>Result</span></div>
                               {(result.candidates || []).map((candidate) => <div className="principal-result-row" role="row" key={candidate.id}>
                                 <span><strong>{candidate.name}</strong><small>{candidate.usn}</small></span>
-                                <span>{candidate.symbol?.glyph || "◌"} {candidate.symbol?.label || "—"}</span>
+                                <span className="principal-result-candidate-symbol"><i>{candidate.symbol?.glyph || "◌"}</i>{candidate.symbol?.label || "—"}</span>
                                 <span>{candidate.vote_count}</span>
                                 <span>{candidate.vote_percentage}%</span>
                                 <span className={candidate.is_winner ? "principal-winner-state" : ""}>{candidate.winner_status === "TIED" ? "Tied winner" : candidate.is_winner ? "Winner" : "—"}</span>
                               </div>)}
                             </div>
-                          </> : <p className="principal-selection-empty">Official result data is not available yet.</p>}
+                          </> : <p className="principal-result-awaiting">Load this record to review the declared outcome and candidate vote totals.</p>}
                         </article>;
                       })}
                     </div>}
