@@ -785,12 +785,21 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
 
         return {
             "principal_id": principal_id,
+            "hod_id": hod_id,
             "draft_id": draft_id,
             "winner_source_ids": {cr_winner_id, fr_winner_id},
+            "winner_student_ids": {
+                student_ids["CR winner"], student_ids["FR winner"]
+            },
+            "winner_emails": {
+                f"selection-cr-winner-{number}@example.test",
+                f"selection-fr-winner-{number}@example.test",
+            },
             "losing_candidate_id": losing_candidate_id,
             "custom_winner_id": custom_winner_id,
-            "voter_account_id": account_ids["Eligible voter"],
-            "ineligible_voter_account_id": account_ids["Ineligible voter"],
+            "voter_account_id": account_ids["CR winner"],
+            "ineligible_voter_account_id": account_ids["Eligible voter"],
+            "ineligible_voter_student_id": student_ids["Eligible voter"],
         }
 
     @classmethod
@@ -801,17 +810,11 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
 
         with psycopg.connect(cls.conninfo) as conn:
             with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT eb.branch_id, s.id
-                    FROM election_eligible_branches eb
-                    JOIN students s ON s.account_id = %s
-                    WHERE eb.election_id = %s;
-                """, (fixture["voter_account_id"], president_draft_id))
-                branch_id, voter_student_id = cur.fetchone()
                 cur.execute(
-                    "INSERT INTO voter_eligibility (election_id, student_id) VALUES (%s, %s);",
-                    (president_draft_id, voter_student_id),
+                    "SELECT branch_id FROM election_eligible_branches WHERE election_id = %s;",
+                    (president_draft_id,),
                 )
+                branch_id = cur.fetchone()[0]
                 cur.execute("""
                     INSERT INTO elections (
                         title, election_type, duration_minutes, opens_at,
@@ -825,10 +828,6 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
                 cur.execute(
                     "INSERT INTO election_eligible_branches (election_id, branch_id) VALUES (%s, %s);",
                     (joint_draft_id, branch_id),
-                )
-                cur.execute(
-                    "INSERT INTO voter_eligibility (election_id, student_id) VALUES (%s, %s);",
-                    (joint_draft_id, voter_student_id),
                 )
 
         return {
@@ -930,6 +929,20 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
             fixture["winner_source_ids"],
         )
 
+        # Simulate a draft saved by the previous branch-wide eligibility
+        # workflow. Continuing must preserve its selections and repair only
+        # the derived voter list.
+        with psycopg.connect(self.conninfo) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM voter_eligibility WHERE election_id = %s;",
+                    (draft_id,),
+                )
+                cur.execute(
+                    "INSERT INTO voter_eligibility (election_id, student_id) VALUES (%s, %s);",
+                    (draft_id, fixture["ineligible_voter_student_id"]),
+                )
+
         # A new GET is the page-refresh equivalent: it must restore the same
         # draft-scoped rows and persisted selected state.
         restored = client.get(endpoint)
@@ -957,6 +970,7 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
         self.assertEqual(continued.status_code, 200)
         self.assertEqual(continued.get_json()["election_id"], draft_id)
         self.assertEqual(continued.get_json()["selected_representative_count"], 2)
+        self.assertEqual(continued.get_json()["eligible_voter_count"], 2)
 
         with psycopg.connect(self.conninfo) as conn:
             with conn.cursor() as cur:
@@ -972,6 +986,14 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
                 self.assertEqual(
                     {row[0] for row in cur.fetchall()},
                     fixture["winner_source_ids"],
+                )
+                cur.execute(
+                    "SELECT student_id FROM voter_eligibility WHERE election_id = %s;",
+                    (draft_id,),
+                )
+                self.assertEqual(
+                    {row[0] for row in cur.fetchall()},
+                    fixture["winner_student_ids"],
                 )
 
     def test_principal_conduct_lifecycle_preserves_symbols_and_locks_the_ballot(self):
@@ -1133,11 +1155,17 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
             ).status_code,
             200,
         )
+        with patch("app.send_principal_election_open_email") as notify:
+            self.assertEqual(
+                principal.post(
+                    f"/api/principal/elections/{president_id}/start", headers=headers
+                ).status_code,
+                200,
+            )
+        self.assertEqual(notify.call_count, 2)
         self.assertEqual(
-            principal.post(
-                f"/api/principal/elections/{president_id}/start", headers=headers
-            ).status_code,
-            200,
+            {call.args[0] for call in notify.call_args_list},
+            fixture["winner_emails"],
         )
 
         student = self._student_client(fixture["voter_account_id"])
@@ -1210,6 +1238,25 @@ class PostgreSQLVotingIntegrationTests(unittest.TestCase):
                 f"/api/student/elections/{president_id}/vote", **vote_request
             ).status_code,
             409,
+        )
+        principal_result = principal.get(
+            f"/api/principal/elections/{president_id}/results", headers=headers
+        )
+        self.assertEqual(principal_result.status_code, 200, principal_result.get_json())
+        self.assertEqual(
+            principal_result.get_json()["result"]["election"]["id"], president_id
+        )
+        self.assertEqual(
+            student.get(
+                f"/api/student/elections/{president_id}/results", headers=headers
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self._hod_client(fixture["hod_id"]).get(
+                f"/api/hod/elections/{president_id}/results", headers=headers
+            ).status_code,
+            404,
         )
 
     @staticmethod

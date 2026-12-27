@@ -1500,6 +1500,10 @@ useEffect(() => {
           data.message || "Could not confirm the saved student selection."
         );
       }
+      setElectionMessage(
+        data.message || "Saved representative selection confirmed."
+      );
+      setElectionMessageType("success");
       await openBallotConduct(String(data.election_id || representativesElectionId));
       window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     } catch (error) {

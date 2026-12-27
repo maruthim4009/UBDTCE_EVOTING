@@ -4766,29 +4766,22 @@ def continue_principal_representative_selection(election_id):
                         "message": "One or more saved students are no longer eligible official CR/FR winners for this draft.",
                     }), 409
 
-                cur.execute("""
-                    SELECT student_id
-                    FROM college_election_representative_selections
-                    WHERE election_id = %s;
-                """, (election_id,))
-                selected_student_ids = {row[0] for row in cur.fetchall()}
-                cur.execute("""
-                    SELECT student_id
-                    FROM voter_eligibility
-                    WHERE election_id = %s;
-                """, (election_id,))
-                eligible_voter_ids = {row[0] for row in cur.fetchall()}
-                if eligible_voter_ids != selected_student_ids:
-                    return jsonify({
-                        "status": "error",
-                        "message": "The voter list is out of sync with the saved representatives. Save the selection again before continuing.",
-                    }), 409
+                # Drafts saved before representative-only voting was
+                # introduced can still contain the former branch-wide voter
+                # snapshot.  The persisted selection is authoritative, so
+                # reconcile the derived voter list here while the draft is
+                # locked instead of forcing the Principal to recreate a
+                # valid saved selection (and potentially lose draft context).
+                eligible_voter_count = _sync_principal_representative_voter_eligibility(
+                    cur, election_id
+                )
 
         return jsonify({
             "status": "ok",
-            "message": "Saved student selection confirmed.",
+            "message": "Saved representative selection confirmed and voter eligibility synchronized.",
             "election_id": election_id,
             "selected_representative_count": len(saved_source_ids),
+            "eligible_voter_count": eligible_voter_count,
         }), 200
     except Exception:
         app.logger.exception("Principal representative continuation check failed")

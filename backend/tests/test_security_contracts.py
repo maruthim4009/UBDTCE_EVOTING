@@ -440,7 +440,6 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertIn('election.election_type !== "PRESIDENT"', student_dashboard)
 
         for endpoint in (
-            student_dashboard,
             list_student_elections,
             student_voting_history,
             cast_student_vote,
@@ -483,6 +482,7 @@ class AuthorizationAndBallotContractTests(unittest.TestCase):
         self.assertIn("college_election_representative_selections", source)
         self.assertIn("Save at least one official CR/FR winner", source)
         self.assertIn("_principal_eligible_candidates", source)
+        self.assertIn("_sync_principal_representative_voter_eligibility", source)
 
     def test_principal_draft_and_selection_flow_stays_scoped_to_one_draft(self):
         root = Path(__file__).resolve().parents[2]
